@@ -1,0 +1,392 @@
+// Atelier Chess — procedural atmosphere shader.
+// Every backdrop is painted in real time, so it stays crisp at any resolution.
+#import bevy_pbr::forward_io::VertexOutput
+#import bevy_pbr::mesh_view_bindings::view
+
+const PI: f32 = 3.14159265359;
+
+struct BackdropSettings {
+    time: f32,
+    aspect: f32,
+    scene: f32,
+    previous_scene: f32,
+    transition: f32,
+    motion: f32,
+    vignette: f32,
+    parallax: f32,
+};
+
+@group(2) @binding(0) var<uniform> settings: BackdropSettings;
+
+fn hash21(p: vec2<f32>) -> f32 {
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    p3 = p3 + dot(p3, vec3<f32>(p3.y, p3.z, p3.x) + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+fn hash22(p: vec2<f32>) -> vec2<f32> {
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p3 = p3 + dot(p3, vec3<f32>(p3.y, p3.z, p3.x) + 33.33);
+    return fract((vec2<f32>(p3.x, p3.x) + p3.yz) * p3.zy);
+}
+
+fn noise2(p_in: vec2<f32>) -> f32 {
+    let i = floor(p_in);
+    let f = fract(p_in);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = hash21(i);
+    let b = hash21(i + vec2<f32>(1.0, 0.0));
+    let c = hash21(i + vec2<f32>(0.0, 1.0));
+    let d = hash21(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn fbm(p_in: vec2<f32>) -> f32 {
+    var p = p_in;
+    var value = 0.0;
+    var amplitude = 0.5;
+    let rotation = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+    for (var i = 0; i < 5; i = i + 1) {
+        value = value + amplitude * noise2(p);
+        p = rotation * p * 2.03;
+        amplitude = amplitude * 0.5;
+    }
+    return value;
+}
+
+fn inv_smoothstep(low: f32, high: f32, x: f32) -> f32 {
+    return 1.0 - smoothstep(low, high, x);
+}
+
+fn soft_mote_field(uv: vec2<f32>, time: f32, scale: vec2<f32>, seed: f32) -> f32 {
+    let cells = uv * scale;
+    let id = floor(cells);
+    let f = fract(cells);
+    let rnd = hash22(id + vec2<f32>(seed, seed * 1.71));
+    let pos = vec2<f32>(0.12 + 0.76 * rnd.x, fract(rnd.y + time * 0.006));
+    let d = length((f - pos) * vec2<f32>(1.0, 1.45));
+    let on = step(0.64, hash21(id + vec2<f32>(seed + 4.3, 2.1)));
+    let twinkle = 0.55 + 0.45 * sin(time * 0.55 + rnd.x * 31.0);
+    return exp(-d * d * 240.0) * on * twinkle;
+}
+
+fn studio(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    let y = uv.y;
+    var col = mix(vec3<f32>(0.72, 0.65, 0.55), vec3<f32>(0.43, 0.31, 0.21), smoothstep(0.0, 1.0, y));
+    let drift = vec2<f32>(0.51 + sin(t * 0.030) * 0.014, 0.33 + cos(t * 0.024) * 0.010);
+    let d = (uv - drift) * vec2<f32>(1.1, 1.0);
+    let glow = exp(-dot(d, d) * 3.0);
+    col = col + vec3<f32>(0.26, 0.18, 0.09) * glow;
+
+    // Two very soft colour fields give the plaster a painterly life.
+    let warm_field = exp(-dot((uv - vec2<f32>(0.20, 0.78)) * vec2<f32>(0.9, 1.35), (uv - vec2<f32>(0.20, 0.78)) * vec2<f32>(0.9, 1.35)) * 4.2);
+    col = col + vec3<f32>(0.13, 0.055, 0.018) * warm_field * (0.55 + 0.15 * sin(t * 0.025));
+    let cool_field = exp(-dot((uv - vec2<f32>(0.86, 0.22)) * vec2<f32>(1.0, 1.4), (uv - vec2<f32>(0.86, 0.22)) * vec2<f32>(1.0, 1.4)) * 3.6);
+    col = col + vec3<f32>(0.018, 0.043, 0.040) * cool_field * (0.50 + 0.12 * cos(t * 0.020));
+
+    // A soft diagonal bar of light, as if from a tall window.
+    let shaft = exp(-pow((uv.x * 0.76 + uv.y * 0.44 - 0.40) / 0.10, 2.0));
+    col = col + vec3<f32>(0.16, 0.13, 0.08) * shaft * inv_smoothstep(0.30, 0.90, uv.y) * 0.11;
+    let window_shadow = exp(-pow((uv.x * 0.62 + uv.y * 0.78 - 0.86) / 0.18, 2.0));
+    col = col * (1.0 - window_shadow * 0.055);
+    let corner_warm = exp(-dot(uv - vec2<f32>(0.06, 0.92), uv - vec2<f32>(0.06, 0.92)) * 5.0);
+    col = col + vec3<f32>(0.11, 0.055, 0.02) * corner_warm * 0.22;
+
+    col = col + vec3<f32>(0.08, 0.07, 0.05) * inv_smoothstep(0.0, 0.55, y);
+    let plaster = fbm(uv * vec2<f32>(5.0, 8.0) + vec2<f32>(t * 0.002, 0.0));
+    col = col + (plaster - 0.5) * vec3<f32>(0.030, 0.024, 0.017);
+    let dust = soft_mote_field(uv, t, vec2<f32>(16.0, 10.0), 3.0);
+    col = col + vec3<f32>(0.22, 0.16, 0.09) * dust * 0.10;
+    return col;
+}
+
+fn ridge_line(x: f32, seed: f32, base: f32, amplitude: f32) -> f32 {
+    let n = fbm(vec2<f32>(x * 2.1 + seed, seed * 4.7)) * 0.68
+        + fbm(vec2<f32>(x * 7.3 + seed * 2.3, seed * 8.1)) * 0.32;
+    return base - amplitude * (n - 0.48) * 2.0;
+}
+
+fn alpine(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    let y = uv.y;
+    let horizon = 0.60;
+    var col = mix(vec3<f32>(0.075, 0.12, 0.18), vec3<f32>(0.78, 0.55, 0.37), smoothstep(0.0, horizon, y));
+    col = mix(col, vec3<f32>(0.94, 0.72, 0.50), exp(-abs(y - horizon) * 11.0) * 0.35);
+
+    // Sun and its soft halo.
+    let sun_p = vec2<f32>(0.60 * settings.aspect, 0.525);
+    let sun_d = length((vec2<f32>(uv.x * settings.aspect, uv.y) - sun_p) * vec2<f32>(1.0, 1.25));
+    col = col + vec3<f32>(1.0, 0.62, 0.28) * exp(-sun_d * 5.2) * 0.38;
+    col = mix(col, vec3<f32>(1.0, 0.92, 0.72), inv_smoothstep(0.010, 0.023, sun_d));
+
+    // Thin, luminous clouds.
+    let cloud_warp = fbm(vec2<f32>(uv.x * 2.2 + t * 0.006, y * 8.0));
+    let cloud = smoothstep(0.50, 0.72, cloud_warp) * smoothstep(horizon - 0.01, 0.16, y);
+    col = mix(col, vec3<f32>(0.90, 0.70, 0.55), cloud * 0.33);
+
+    // Three ranges, the nearest one darkest.
+    let r1 = ridge_line(uv.x, 1.7, 0.61, 0.115);
+    let r2 = ridge_line(uv.x, 4.1, 0.70, 0.10);
+    let r3 = ridge_line(uv.x, 8.3, 0.82, 0.075);
+    let sun_side = smoothstep(0.25, 0.85, uv.x);
+
+    if (y > r1) {
+        col = mix(vec3<f32>(0.24, 0.29, 0.29), vec3<f32>(0.31, 0.35, 0.33), sun_side * 0.55);
+        col = col + vec3<f32>(0.15, 0.12, 0.08) * inv_smoothstep(0.0, 0.010, abs(y - r1)) * sun_side;
+    }
+    if (y > r2) {
+        col = mix(vec3<f32>(0.12, 0.18, 0.18), vec3<f32>(0.18, 0.22, 0.21), sun_side * 0.6);
+        col = col + vec3<f32>(0.12, 0.11, 0.08) * inv_smoothstep(0.0, 0.009, abs(y - r2)) * sun_side;
+    }
+    if (y > r3) {
+        col = mix(vec3<f32>(0.045, 0.080, 0.078), vec3<f32>(0.065, 0.105, 0.095), sun_side * 0.5);
+    }
+
+    // Drifting valley mist.
+    let mist_band = exp(-pow((y - 0.665) / 0.065, 2.0));
+    let mist_noise = fbm(vec2<f32>(uv.x * 2.6 + t * 0.010, y * 28.0));
+    col = mix(col, vec3<f32>(0.78, 0.62, 0.48), mist_band * smoothstep(0.36, 0.72, mist_noise) * 0.34);
+
+    // A quiet veil over the foreground.
+    col = mix(col, vec3<f32>(0.055, 0.065, 0.060), smoothstep(0.88, 1.0, y) * 0.55);
+    return col;
+}
+
+fn aurora(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    let y = uv.y;
+    var col = mix(vec3<f32>(0.006, 0.012, 0.030), vec3<f32>(0.022, 0.062, 0.080), smoothstep(0.0, 0.74, y));
+    col = col + vec3<f32>(0.025, 0.075, 0.065) * exp(-abs(y - 0.67) * 10.0);
+
+    // Two quiet fields of stars.
+    let cells = uv * vec2<f32>(230.0, 136.0);
+    let id = floor(cells);
+    let flake = fract(cells) - 0.5;
+    let rnd = hash21(id);
+    let on = step(0.982, rnd) * inv_smoothstep(0.0, 0.12, length(flake));
+    let twinkle = 0.45 + 0.55 * sin(t * (0.30 + rnd * 1.1) + rnd * 42.0);
+    col = col + vec3<f32>(0.72, 0.78, 0.72) * on * twinkle * 0.55;
+    let cells2 = uv * vec2<f32>(72.0, 45.0) + 31.0;
+    let id2 = floor(cells2);
+    let f2 = fract(cells2) - 0.5;
+    let rr = hash21(id2);
+    col = col + vec3<f32>(0.50, 0.65, 0.62) * step(0.988, rr) * inv_smoothstep(0.0, 0.12, length(f2)) * (0.4 + 0.6 * sin(t * 0.22 + rr * 20.0));
+
+    // A faint river of stars behind the curtains.
+    let milky = fbm(vec2<f32>(uv.x * 2.2, y * 3.8) + vec2<f32>(t * 0.002, 0.0));
+    col = col + vec3<f32>(0.035, 0.042, 0.060) * smoothstep(0.55, 0.82, milky) * inv_smoothstep(0.25, 0.68, y);
+
+    // Aurora curtains: broad, luminous, and flowing rather than striped.
+    for (var i = 0; i < 3; i = i + 1) {
+        let fi = f32(i);
+        let x = uv.x;
+        let drift = sin(x * (2.4 + fi * 0.9) + t * 0.009 + fi * 2.1) * 0.045
+            + sin(x * 5.7 - t * 0.006 + fi * 1.3) * 0.015;
+        let base = 0.225 + fi * 0.075 + drift
+            + 0.028 * fbm(vec2<f32>(x * 3.8 + t * 0.007, fi * 3.2 + 0.5));
+        let width = 0.036 + fi * 0.014;
+        let d = (y - base) / width;
+        let body = exp(-d * d) * 1.35;
+        let curtain_noise = fbm(vec2<f32>(x * 4.5 + t * 0.006, y * 1.8 + fi * 2.0));
+        let rays = 0.55 + 0.45 * sin(x * (16.0 + fi * 5.0) + curtain_noise * 7.0 + fi * 1.7);
+        let vertical = smoothstep(0.015, 0.16, y) * inv_smoothstep(0.56, 0.74, y);
+        var tint = mix(vec3<f32>(0.12, 0.72, 0.44), vec3<f32>(0.24, 0.46, 0.78), smoothstep(base - 0.12, base + 0.10, y));
+        if (i == 2) {
+            tint = mix(vec3<f32>(0.36, 0.20, 0.62), vec3<f32>(0.12, 0.52, 0.52), smoothstep(base - 0.10, base + 0.08, y));
+        }
+        let glow = exp(-pow((y - base - width * 1.8) / (width * 3.2), 2.0)) * 0.18;
+        col = col + tint * (body * rays * 0.30 + glow) * vertical * (1.0 - fi * 0.15);
+    }
+
+    // Distant mountain shape, with a hairline of aurora light.
+    let ridge = 0.845 + sin(uv.x * 5.3 + 1.1) * 0.022 + sin(uv.x * 13.0 + 0.3) * 0.007;
+    let edge = inv_smoothstep(0.0, 0.007, abs(y - ridge));
+    if (y > ridge) {
+        col = mix(vec3<f32>(0.010, 0.028, 0.030), vec3<f32>(0.018, 0.055, 0.052), smoothstep(0.2, 0.8, uv.x));
+    }
+    col = col + vec3<f32>(0.04, 0.18, 0.16) * edge * 0.35;
+    return col;
+}
+
+fn moss(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    var col = mix(vec3<f32>(0.27, 0.30, 0.205), vec3<f32>(0.014, 0.034, 0.020), smoothstep(0.0, 1.02, uv.y));
+    let sun_p = vec2<f32>(0.76, 0.13);
+    let sun_l = exp(-dot(uv - sun_p, uv - sun_p) * 4.2);
+    col = col + vec3<f32>(0.48, 0.35, 0.12) * sun_l * 0.72;
+
+    // A low layer of morning mist.
+    let mist = fbm(vec2<f32>(uv.x * 2.2 + t * 0.010, uv.y * 4.2 - t * 0.006));
+    let mist_band = exp(-pow((uv.y - 0.53) / 0.18, 2.0));
+    col = mix(col, vec3<f32>(0.23, 0.27, 0.19), smoothstep(0.42, 0.78, mist) * mist_band * 0.36);
+
+    // Out-of-focus trunks, each at its own depth.
+    var trunks = array<vec4<f32>, 6>(
+        vec4<f32>(0.075, 0.03, 0.026, 0.80),
+        vec4<f32>(0.205, 1.10, 0.013, 0.52),
+        vec4<f32>(0.365, 2.20, 0.035, 0.66),
+        vec4<f32>(0.680, 3.70, 0.022, 0.48),
+        vec4<f32>(0.855, 4.10, 0.042, 0.74),
+        vec4<f32>(0.955, 5.20, 0.018, 0.40)
+    );
+    for (var i = 0; i < 6; i = i + 1) {
+        let b = trunks[i];
+        let sway = sin(t * 0.011 + b.y) * 0.008;
+        let taper = 0.70 + 0.30 * uv.y;
+        let d = abs(uv.x - b.x - sway) / (b.z * taper);
+        let soft = inv_smoothstep(0.55, 1.15, d);
+        let trunk = soft * smoothstep(0.06, 0.32, uv.y);
+        let bark = fbm(vec2<f32>(uv.x * 56.0 + b.y * 7.0, uv.y * 3.2 + t * 0.004));
+        col = mix(col, vec3<f32>(0.018, 0.032, 0.022), trunk * b.w * (0.55 + bark * 0.55));
+        let rim = soft * (1.0 - smoothstep(0.0, 0.22, abs(d - 0.8))) * smoothstep(0.09, 0.4, uv.y);
+        col = col + vec3<f32>(0.20, 0.17, 0.075) * rim * b.w * 0.10;
+    }
+
+    // A soft, out-of-focus canopy around the upper corners.
+    for (var i = 0; i < 4; i = i + 1) {
+        let fi = f32(i);
+        let cx = 0.08 + fi * 0.29;
+        let cy = 0.12 + 0.06 * sin(fi * 2.3 + t * 0.008);
+        let rad = 0.19 + 0.04 * sin(fi * 1.7);
+        let q = (uv - vec2<f32>(cx, cy)) * vec2<f32>(settings.aspect, 1.0);
+        let blob = inv_smoothstep(rad * 0.45, rad, length(q)) * (0.30 + 0.10 * fbm(uv * 3.0 + fi));
+        col = mix(col, vec3<f32>(0.012, 0.032, 0.016), blob * 0.55);
+    }
+    let leaves = fbm(vec2<f32>(uv.x * 3.7 + t * 0.004, uv.y * 5.1 - t * 0.007));
+    let canopy = smoothstep(0.48, 0.76, leaves) * inv_smoothstep(0.10, 0.46, uv.y);
+    col = mix(col, vec3<f32>(0.012, 0.034, 0.018), canopy * 0.45);
+
+    // Long shafts of late afternoon light.
+    let shaft = exp(-pow((uv.x * 0.8 + uv.y * 0.42 - 0.55) / 0.085, 2.0));
+    col = col + vec3<f32>(0.42, 0.33, 0.13) * shaft * inv_smoothstep(0.06, 0.72, uv.y) * 0.075;
+
+    let motes = soft_mote_field(uv, t, vec2<f32>(22.0, 14.0), 11.0);
+    col = col + vec3<f32>(0.48, 0.38, 0.15) * motes * 0.30;
+    return col;
+}
+
+fn aspect_local(uv: vec2<f32>, center: vec2<f32>, a: f32) -> vec2<f32> {
+    return (uv - center) * vec2<f32>(a, 1.0);
+}
+
+fn abstract_atelier(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    let a = settings.aspect;
+    let breathe = sin(t * 0.012) * 0.0035;
+    var col = vec3<f32>(0.53, 0.48, 0.39);
+    let paper = fbm(uv * vec2<f32>(10.0, 15.0) + t * 0.001);
+    col = col + (paper - 0.5) * vec3<f32>(0.032, 0.027, 0.019);
+
+    // A warm terracotta colour field entering from the right edge.
+    let edge = 0.685 + breathe + sin(uv.y * 4.4 + 0.6) * 0.012 + (fbm(vec2<f32>(uv.y * 3.2, 8.0)) - 0.5) * 0.022;
+    let warm = smoothstep(edge - 0.008, edge + 0.008, uv.x);
+    let paint = 0.84 + 0.16 * fbm(uv * vec2<f32>(7.0, 17.0) + 4.0);
+    col = mix(col, vec3<f32>(0.52, 0.18, 0.075) * paint, warm * 0.94);
+
+    // A cool sage field lying along the lower-left.
+    let boundary = 0.725 + sin(uv.x * 3.6 + 0.8 + breathe * 4.0) * 0.022 + (fbm(vec2<f32>(uv.x * 4.0, 3.0)) - 0.5) * 0.025;
+    let not_warm = 1.0 - smoothstep(0.60, 0.72, uv.x);
+    let sage = smoothstep(boundary - 0.008, boundary + 0.008, uv.y) * not_warm;
+    col = mix(col, vec3<f32>(0.19, 0.30, 0.18) * (0.82 + 0.18 * fbm(uv * 9.0 + 2.0)), sage * 0.90);
+
+    // A thin ochre line, laid down like a painted rule.
+    let line_y = 0.155 + sin(uv.x * 1.8 + 0.4) * 0.008;
+    let ochre = (1.0 - smoothstep(0.004, 0.008, abs(uv.y - line_y)))
+        * smoothstep(0.05, 0.10, uv.x)
+        * (1.0 - smoothstep(0.55, 0.62, uv.x));
+    col = mix(col, vec3<f32>(0.60, 0.38, 0.11), ochre * 0.9);
+
+    // A quiet calligraphic loop.
+    let stroke_y = 0.635 + (uv.x - 0.46) * 0.10 + sin(uv.x * 2.7 + 0.4) * 0.035;
+    let stroke = 1.0 - smoothstep(0.008, 0.014, abs(uv.y - stroke_y));
+    col = mix(col, vec3<f32>(0.055, 0.048, 0.040), stroke * 0.9);
+
+    // A fine gold arc, like a compass mark.
+    let arc_r = length(aspect_local(uv, vec2<f32>(0.43, 0.56), a));
+    let arc = exp(-pow((arc_r - 0.315) / 0.0025, 2.0));
+    col = mix(col, vec3<f32>(0.64, 0.42, 0.13), arc * 0.9);
+
+    // A little oil-paint tooth.
+    let brush = fbm(vec2<f32>(uv.x * 26.0 + t * 0.001, uv.y * 88.0));
+    col = col + (brush - 0.5) * vec3<f32>(0.032, 0.026, 0.018);
+    return col;
+}
+
+fn coast(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    let horizon = 0.61;
+    var col = mix(vec3<f32>(0.025, 0.055, 0.105), vec3<f32>(0.69, 0.39, 0.25), smoothstep(0.0, horizon, uv.y));
+    col = mix(col, vec3<f32>(0.94, 0.58, 0.32), exp(-abs(uv.y - horizon) * 17.0) * 0.45);
+
+    // A low sun, tucked just above the water.
+    let sun_p = vec2<f32>(0.655 * settings.aspect, horizon - 0.020);
+    let sun_d = length((vec2<f32>(uv.x * settings.aspect, uv.y) - sun_p) * vec2<f32>(1.0, 1.35));
+    col = col + vec3<f32>(1.0, 0.58, 0.24) * exp(-sun_d * 9.0) * 0.50;
+    col = mix(col, vec3<f32>(1.0, 0.83, 0.52), inv_smoothstep(0.014, 0.032, sun_d));
+
+    // Long dusk clouds.
+    let cloud = fbm(vec2<f32>(uv.x * 2.1 - t * 0.004, uv.y * 11.0));
+    let cloud_mask = smoothstep(0.54, 0.78, cloud) * smoothstep(horizon - 0.01, 0.12, uv.y);
+    col = mix(col, vec3<f32>(0.22, 0.16, 0.16), cloud_mask * 0.48);
+
+    if (uv.y > horizon) {
+        let depth = clamp((uv.y - horizon) / (1.0 - horizon), 0.0, 1.0);
+        var sea = mix(vec3<f32>(0.16, 0.28, 0.29), vec3<f32>(0.025, 0.065, 0.080), pow(depth, 0.75));
+        let perspective = 1.0 / (depth + 0.055);
+        let wave = sin(uv.y * (105.0 * perspective) + t * 0.32 + sin(uv.x * 17.0 + t * 0.12) * 1.8);
+        let crest = smoothstep(0.72, 1.0, wave) * smoothstep(0.0, 0.03, depth);
+        sea = sea + vec3<f32>(0.42, 0.32, 0.19) * crest * (1.0 - depth * 0.55) * 0.15;
+        let path_width = 0.045 + depth * 0.16;
+        let reflection = exp(-pow((uv.x - 0.655) / path_width, 2.0));
+        sea = sea + vec3<f32>(1.0, 0.56, 0.24) * reflection * exp(-depth * 2.4) * (0.42 + crest * 0.35) * 0.55;
+        col = mix(col, sea, smoothstep(0.0, 0.006, uv.y - horizon));
+    }
+    return col;
+}
+
+fn scene_color(index: f32, uv: vec2<f32>, t: f32) -> vec3<f32> {
+    if (index < 0.5) {
+        return studio(uv, t);
+    } else if (index < 1.5) {
+        return alpine(uv, t);
+    } else if (index < 2.5) {
+        return aurora(uv, t);
+    } else if (index < 3.5) {
+        return moss(uv, t);
+    } else if (index < 4.5) {
+        return abstract_atelier(uv, t);
+    }
+    return coast(uv, t);
+}
+
+@fragment
+fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
+    // Reconstruct the screen-space direction from inside a giant sky dome.
+    // The backdrop stays painterly and locked to the lens, even as the camera
+    // sweeps from eye level to directly overhead.
+    let ray = normalize(mesh.world_position.xyz - view.world_position);
+    let ray_view = (view.view_from_world * vec4<f32>(ray, 0.0)).xyz;
+    let focal = 1.0 / tan(17.0 * PI / 180.0);
+    let denom = max(-ray_view.z, 0.0001);
+    let ndc = vec2<f32>(ray_view.x * focal / settings.aspect, ray_view.y * focal) / denom;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    let current = scene_color(settings.scene, uv, settings.time);
+    var col = current;
+    if (settings.transition > 0.001) {
+        let previous = scene_color(settings.previous_scene, uv, settings.time);
+        let blend = 1.0 - smoothstep(0.0, 1.0, settings.transition);
+        col = mix(previous, current, blend);
+    }
+
+    // A restrained grade gives the painted light some body after tone mapping.
+    col = pow(max(col, vec3<f32>(0.0)), vec3<f32>(1.12));
+    let lum = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+    col = mix(vec3<f32>(lum), col, 1.12) * 0.95;
+
+    // A gentle, warm vignette keeps the eye on the board.
+    let centered = (uv - 0.5) * vec2<f32>(settings.aspect * 0.88, 0.88);
+    let vignette = 1.0 - smoothstep(0.34, 0.88, length(centered)) * settings.vignette;
+    col = col * vignette;
+    col = mix(col, col * vec3<f32>(0.92, 0.87, 0.80), smoothstep(0.70, 1.0, uv.y) * 0.35);
+
+    // Very fine static grain for a photographic finish.
+    let grain = hash21(floor(uv * vec2<f32>(1500.0, 950.0))) - 0.5;
+    col = col + vec3<f32>(grain) * 0.012;
+    col = clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(col, 1.0);
+}

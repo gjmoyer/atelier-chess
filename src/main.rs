@@ -1,0 +1,284 @@
+mod audio;
+mod backdrop;
+mod board;
+mod camera;
+mod chess;
+mod config;
+mod game;
+mod geometry;
+mod input;
+mod pieces;
+mod ui;
+mod world;
+
+use std::path::PathBuf;
+
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::window::{MonitorSelection, PresentMode, WindowPosition, WindowResolution};
+
+use crate::audio::AudioPlugin;
+use crate::backdrop::BackdropPlugin;
+use crate::board::BoardPlugin;
+use crate::camera::{CameraPlugin, CameraRig, MainCamera};
+use crate::chess::Color as ChessColor;
+use crate::config::ConfigPlugin;
+use crate::game::GamePlugin;
+use crate::input::InputPlugin;
+use crate::pieces::PiecesPlugin;
+use crate::ui::{UiPlugin, UiState};
+use crate::world::WorldPlugin;
+
+fn asset_root() -> String {
+    if PathBuf::from("assets").exists() {
+        return "assets".to_string();
+    }
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(contents) = executable.parent().and_then(|p| p.parent()) {
+            let bundled = contents.join("Resources").join("assets");
+            if bundled.exists() {
+                return bundled.to_string_lossy().into_owned();
+            }
+        }
+    }
+    "assets".to_string()
+}
+
+fn main() {
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Atelier Chess".into(),
+                    resolution: WindowResolution::new(1680.0, 1050.0),
+                    position: WindowPosition::Centered(MonitorSelection::Primary),
+                    present_mode: PresentMode::AutoVsync,
+                    resizable: true,
+                    resize_constraints: bevy::window::WindowResizeConstraints {
+                        min_width: 1360.0,
+                        min_height: 900.0,
+                        ..default()
+                    },
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(AssetPlugin {
+                file_path: asset_root(),
+                ..default()
+            }),
+    )
+    .insert_resource(ClearColor(Color::BLACK.into()));
+
+    if std::env::var("ATELIER_SCENES").is_ok() {
+        app.add_plugins((InputPlugin, BackdropPlugin, CameraPlugin))
+            .init_resource::<SceneSurvey>()
+            .add_systems(Update, capture_scenes);
+        app.run();
+        return;
+    }
+
+    app.add_plugins((
+        InputPlugin,
+        BackdropPlugin,
+        CameraPlugin,
+        BoardPlugin,
+        PiecesPlugin,
+        WorldPlugin,
+        ConfigPlugin,
+    ));
+    app.add_plugins((GamePlugin, AudioPlugin, UiPlugin));
+
+    if std::env::var("ATELIER_CAPTURE").is_ok() {
+        app.init_resource::<CaptureState>()
+            .add_systems(Update, capture_storyboard);
+    }
+
+    app.run();
+}
+
+#[derive(Resource, Default)]
+struct SceneSurvey {
+    frame: usize,
+    next_at: usize,
+    stage: usize,
+}
+
+fn capture_scenes(
+    mut commands: Commands,
+    mut survey: ResMut<SceneSurvey>,
+    mut atmosphere: ResMut<backdrop::Atmosphere>,
+    mut exit: EventWriter<AppExit>,
+) {
+    survey.frame += 1;
+    if survey.frame < 70 || survey.frame < survey.next_at {
+        return;
+    }
+    std::fs::create_dir_all("captures/scenes").ok();
+    let count = crate::backdrop::SCENES.len();
+    let scene_stage = survey.stage / 2;
+    let shooting = survey.stage % 2 == 1;
+    if scene_stage >= count {
+        exit.write(AppExit::Success);
+        return;
+    }
+    if !shooting {
+        atmosphere.scene = scene_stage;
+        atmosphere.from_scene = scene_stage;
+        atmosphere.transition = 0.0;
+        survey.next_at = survey.frame + 55;
+    } else {
+        let name = format!(
+            "captures/scenes/{:02}_{}.png",
+            scene_stage,
+            crate::backdrop::SCENES[scene_stage].short.to_lowercase()
+        );
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(name));
+        survey.next_at = survey.frame + 25;
+    }
+    survey.stage += 1;
+}
+
+#[derive(Resource, Default)]
+struct CaptureState {
+    frame: usize,
+    stage: usize,
+    next_at: usize,
+}
+
+fn capture_storyboard(
+    mut commands: Commands,
+    mut state: ResMut<CaptureState>,
+    mut atmosphere: ResMut<backdrop::Atmosphere>,
+    mut rig: ResMut<CameraRig>,
+    mut game: ResMut<game::Game>,
+    mut ui: ResMut<UiState>,
+    mut exit: EventWriter<AppExit>,
+    camera: Query<(), With<MainCamera>>,
+) {
+    if camera.is_empty() {
+        return;
+    }
+    state.frame += 1;
+    if state.frame < 90 || state.frame < state.next_at {
+        return;
+    }
+    std::fs::create_dir_all("captures").ok();
+    let set_scene = |atmosphere: &mut backdrop::Atmosphere, scene: usize| {
+        atmosphere.scene = scene;
+        atmosphere.from_scene = scene;
+        atmosphere.transition = 0.0;
+    };
+    let set_camera = |rig: &mut CameraRig, pitch: f32, distance: f32| {
+        rig.yaw = 0.0;
+        rig.pitch = pitch;
+        rig.distance = distance;
+        rig.target_yaw = 0.0;
+        rig.target_pitch = pitch;
+        rig.target_distance = distance;
+    };
+    match state.stage {
+        0 => {
+            set_scene(&mut atmosphere, 1);
+            set_camera(&mut rig, 0.445, 16.6);
+            state.next_at = state.frame + 50;
+            state.stage = 1;
+        }
+        1 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/01_front_alpine.png"));
+            state.next_at = state.frame + 40;
+            state.stage = 2;
+        }
+        2 => {
+            set_scene(&mut atmosphere, 3);
+            ui.settings_open = true;
+            state.next_at = state.frame + 70;
+            state.stage = 3;
+        }
+        3 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/02_settings_moss.png"));
+            state.next_at = state.frame + 40;
+            state.stage = 4;
+        }
+        4 => {
+            ui.settings_open = false;
+            set_scene(&mut atmosphere, 2);
+            set_camera(&mut rig, 0.445, 16.6);
+            state.next_at = state.frame + 65;
+            state.stage = 5;
+        }
+        5 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/03_front_aurora.png"));
+            state.next_at = state.frame + 40;
+            state.stage = 6;
+        }
+        6 => {
+            set_scene(&mut atmosphere, 1);
+            set_camera(&mut rig, 1.50, 18.8);
+            state.next_at = state.frame + 70;
+            state.stage = 7;
+        }
+        7 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/04_overhead_alpine.png"));
+            state.next_at = state.frame + 40;
+            state.stage = 8;
+        }
+        8 => {
+            set_scene(&mut atmosphere, 3);
+            set_camera(&mut rig, 0.445, 16.6);
+            let e2 = crate::chess::Square::new(4, 1);
+            game.selected = Some(e2);
+            game.legal_selected = game.position.legal_moves_from(e2);
+            state.next_at = state.frame + 55;
+            state.stage = 9;
+        }
+        9 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/05_selected_pawn.png"));
+            game.selected = None;
+            game.legal_selected.clear();
+            game.pending_promotion = Some(game::PendingPromotion {
+                from: crate::chess::Square::new(4, 1),
+                to: crate::chess::Square::new(4, 7),
+                color: ChessColor::White,
+            });
+            state.next_at = state.frame + 55;
+            state.stage = 10;
+        }
+        10 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/06_promotion.png"));
+            game.pending_promotion = None;
+            game.status = crate::chess::GameStatus::Checkmate {
+                winner: ChessColor::White,
+            };
+            ui.gameover_dismissed = false;
+            ui.gameover_delay = 1.0;
+            state.next_at = state.frame + 55;
+            state.stage = 11;
+        }
+        11 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/07_checkmate.png"));
+            state.next_at = state.frame + 25;
+            state.stage = 12;
+        }
+        _ => {
+            exit.write(AppExit::Success);
+        }
+    }
+}

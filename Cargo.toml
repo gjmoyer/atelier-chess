@@ -1,0 +1,20 @@
+[package]
+name = "atelier-chess"
+version = "0.1.0"
+edition = "2024"
+description = "A cinematic, handcrafted chess atelier built with Bevy"
+license = "MIT"
+
+[dependencies]
+bevy = { version = "0.16.1", default-features = true, features = ["wav", "dds"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
