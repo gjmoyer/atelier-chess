@@ -425,7 +425,18 @@ fn handle_board_pointer(
         return;
     }
     let world = ray.origin + *ray.direction * distance;
-    let square = piece_at_ray(&ray, &game.position).or_else(|| square_at_world(world));
+    let plane_square = square_at_world(world);
+    let piece_square = piece_at_ray(&ray, &game.position);
+    // When a piece is selected, a legal destination on the board plane wins over
+    // a nearby tall piece, so captures and pawn pushes stay easy to click.
+    let square = if game.selected.is_some() {
+        plane_square
+            .filter(|square| game.legal_selected.iter().any(|mv| mv.to == *square))
+            .or(piece_square)
+            .or(plane_square)
+    } else {
+        piece_square.or(plane_square)
+    };
     let Some(square) = square else {
         game.selected = None;
         game.legal_selected.clear();
