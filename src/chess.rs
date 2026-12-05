@@ -882,13 +882,13 @@ impl Position {
             }
         }
         match minors.len() {
-            0 => true,
-            1 => true,
-            _ => {
-                // Only the same-coloured bishops (one per side) is a dead draw.
+            0 | 1 => true,
+            2 => {
+                // Only one bishop per side on the same colour complex is dead.
                 minors.iter().all(|(p, _)| p.kind == Kind::Bishop)
                     && minors[0].1.is_light() == minors[1].1.is_light()
             }
+            _ => false,
         }
     }
 
@@ -1104,6 +1104,20 @@ mod tests {
             .find(|mv| mv.to == Square::new(0, 7))
             .unwrap();
         assert_eq!(back_rank.san(mate), "Ra8#");
+    }
+
+    #[test]
+    fn insufficient_material_is_precise() {
+        let bare_kings = Position::from_fen("7k/8/8/8/8/8/8/K7 w - - 0 1").unwrap();
+        assert!(bare_kings.insufficient_material());
+
+        let same_colour_bishops =
+            Position::from_fen("2b4k/8/8/8/8/8/8/KB6 b - - 0 1").unwrap();
+        assert!(same_colour_bishops.insufficient_material());
+
+        let opposite_bishops =
+            Position::from_fen("5bk1/8/8/8/8/8/8/KB6 w - - 0 1").unwrap();
+        assert!(!opposite_bishops.insufficient_material());
     }
 
     #[test]

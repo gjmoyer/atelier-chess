@@ -12,7 +12,7 @@ two-player game. The computer opponent and configurable skill levels are the nex
 
 ## What is in this stage
 
-- A fully playable, complete chess rules engine — castling, en passant, promotion,
+- A fully playable chess rules engine — castling, en passant, promotion,
   check, checkmate, stalemate, the fifty-move rule and insufficient material.
 - A real-time 3D set: lathed maple and walnut pieces, a beveled rosewood-and-maple board,
   a dark stone display plinth, brass inlay, soft directional shadows and HDR bloom.
