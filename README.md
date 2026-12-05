@@ -139,6 +139,16 @@ cargo test
 The suite includes start-position and Kiwipete perft checks, castling-through-check,
 en passant, promotion, stalemate, back-rank mate and SAN generation.
 
+For development, hidden QA modes can render reference captures without a screenshot
+tool:
+
+```bash
+ATELIER_CAPTURE=1 cargo run     # the full app storyboard
+ATELIER_SCENES=1 cargo run      # the six full-frame atmospheres for thumbnails
+```
+
+Their output lands in `captures/` and is ignored by git. Run the app normally to play.
+
 ## Art and licences
 
 All board, piece, sky, marker, icon and sound assets in this repository are generated
