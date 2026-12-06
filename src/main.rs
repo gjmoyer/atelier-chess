@@ -295,6 +295,35 @@ fn capture_storyboard(
             state.next_at = state.frame + 25;
             state.stage = 14;
         }
+        14 => {
+            game.status = crate::chess::GameStatus::Active;
+            ui.gameover_dismissed = true;
+            game.captured = [
+                vec![
+                    crate::chess::Kind::Pawn,
+                    crate::chess::Kind::Pawn,
+                    crate::chess::Kind::Knight,
+                ],
+                vec![
+                    crate::chess::Kind::Queen,
+                    crate::chess::Kind::Rook,
+                    crate::chess::Kind::Bishop,
+                    crate::chess::Kind::Pawn,
+                    crate::chess::Kind::Pawn,
+                ],
+            ];
+            set_scene(&mut atmosphere, 1);
+            set_camera(&mut rig, 0.445, 16.6);
+            state.next_at = state.frame + 70;
+            state.stage = 15;
+        }
+        15 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/08_captured.png"));
+            state.next_at = state.frame + 25;
+            state.stage = 16;
+        }
         _ => {
             exit.write(AppExit::Success);
         }

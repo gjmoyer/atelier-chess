@@ -36,6 +36,9 @@ computer opponent and configurable skill levels.
 - Match UI with legal-move dots, capture rings, last-move glow, selected piece, check
   glow, captured pieces, material advantage, SAN move ledger, undo, new game, promotion
   chooser and game-over card.
+- A **captured-piece reliquary** that glides in beside the board when the first piece
+  falls: both sides' trophies, a material-advantage badge and a soft arrival glow.
+  Each tray has room for all fifteen capturable pieces and expands as they arrive.
 - Synthesized wooden move, capture, check and finish sounds.
 - Mipmapped DDS wood textures and anisotropic filtering for clean grain at every angle.
 

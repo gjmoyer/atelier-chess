@@ -11,7 +11,7 @@ use crate::ai::AiStatus;
 use crate::audio::{Sfx, SfxQueue};
 use crate::backdrop::{Atmosphere, SCENES};
 use crate::camera::CameraRig;
-use crate::chess::{Color as ChessColor, GameStatus, Kind};
+use crate::chess::{Color as ChessColor, GameStatus, Kind, Piece};
 use crate::game::{Game, GameRequests, GameSettings, Opponent};
 
 // --------------------------------------------------------------------- theme
@@ -45,6 +45,30 @@ fn ivory_piece() -> Color {
 }
 fn walnut_piece() -> Color {
     Color::srgb(0.54, 0.34, 0.22)
+}
+fn capture_glyph(color: ChessColor) -> Color {
+    match color {
+        ChessColor::White => ivory_piece(),
+        ChessColor::Black => Color::srgb(0.79, 0.59, 0.40),
+    }
+}
+fn capture_chip_bg(color: ChessColor) -> Color {
+    match color {
+        ChessColor::White => Color::srgba(0.96, 0.91, 0.82, 0.055),
+        ChessColor::Black => Color::srgba(0.83, 0.61, 0.40, 0.075),
+    }
+}
+fn capture_chip_border(color: ChessColor) -> Color {
+    match color {
+        ChessColor::White => Color::srgba(0.96, 0.91, 0.82, 0.11),
+        ChessColor::Black => Color::srgba(0.85, 0.66, 0.45, 0.15),
+    }
+}
+fn capture_index(color: ChessColor) -> usize {
+    match color {
+        ChessColor::White => 0,
+        ChessColor::Black => 1,
+    }
 }
 fn danger() -> Color {
     Color::srgb(0.92, 0.52, 0.40)
@@ -89,6 +113,8 @@ pub struct UiState {
     pub gameover_dismissed: bool,
     pub gameover_delay: f32,
     last_history_len: usize,
+    last_captured: [Vec<Kind>; 2],
+    capture_anim: f32,
 }
 
 impl Default for UiState {
@@ -99,6 +125,8 @@ impl Default for UiState {
             gameover_dismissed: false,
             gameover_delay: 0.0,
             last_history_len: usize::MAX,
+            last_captured: [Vec::new(), Vec::new()],
+            capture_anim: 0.0,
         }
     }
 }
@@ -166,6 +194,26 @@ struct CapturedLabel(ChessColor);
 
 #[derive(Component)]
 struct ScoreLabel(ChessColor);
+
+#[derive(Component)]
+struct CapturePanel;
+
+#[derive(Component)]
+struct CaptureGrid(ChessColor);
+
+#[derive(Component)]
+struct CaptureCount(ChessColor);
+
+#[derive(Component)]
+struct CaptureAdvantage;
+
+#[derive(Component)]
+struct CaptureChip(ChessColor);
+
+#[derive(Component)]
+struct CaptureAppear {
+    elapsed: f32,
+}
 
 #[derive(Component)]
 struct MoveList;
@@ -269,10 +317,13 @@ impl Plugin for UiPlugin {
                     adapt_ui_scale,
                     handle_ui_actions,
                     animate_settings_panel,
+                    animate_capture_panel,
                     sync_undo_button,
                     paint_generic_buttons,
                     sync_topbar,
                     sync_players,
+                    sync_capture_meta,
+                    sync_capture_grid,
                     sync_turn,
                     sync_move_list,
                     sync_settings,
@@ -280,6 +331,7 @@ impl Plugin for UiPlugin {
                     sync_promotion,
                     sync_game_over,
                     sync_scene_caption,
+                    animate_capture_chips,
                 )
                     .chain(),
             );
@@ -566,6 +618,7 @@ fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
     spawn_brand(&mut commands, &assets, root);
     spawn_topbar(&mut commands, &assets, root);
     spawn_player_panel(&mut commands, &assets, root);
+    spawn_capture_panel(&mut commands, &assets, root);
     spawn_move_panel(&mut commands, &assets, root);
     spawn_turn_pill(&mut commands, &assets, root);
     spawn_settings(&mut commands, &assets, root);
@@ -912,6 +965,177 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
         ))
         .id();
     commands.entity(right).add_child(turn_mark);
+}
+
+fn spawn_capture_panel(commands: &mut Commands, assets: &UiAssets, root: Entity) {
+    let panel = add_panel(commands, root, 204.0, 16.0);
+    commands.entity(panel).insert(CapturePanel);
+    commands.entity(panel).insert(Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(-280.0),
+        top: Val::Px(150.0),
+        width: Val::Px(204.0),
+        padding: UiRect::all(Val::Px(16.0)),
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(10.0),
+        border: UiRect::all(Val::Px(1.0)),
+        ..default()
+    });
+
+    let header = add_node(
+        commands,
+        panel,
+        Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    let titles = add_node(
+        commands,
+        header,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(1.0),
+            ..default()
+        },
+    );
+    add_text(commands, titles, &assets.sans_bold, "CAPTURED", 8.5, gold());
+    add_text(
+        commands,
+        titles,
+        &assets.serif_italic,
+        "The fallen",
+        12.5,
+        muted(),
+    );
+
+    let badge = commands
+        .spawn((
+            Node {
+                padding: UiRect::new(Val::Px(6.0), Val::Px(6.0), Val::Px(3.0), Val::Px(3.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(gold_soft()),
+            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.24)),
+            BorderRadius::all(Val::Px(6.0)),
+        ))
+        .id();
+    commands.entity(header).add_child(badge);
+    let advantage = add_text(commands, badge, &assets.sans_bold, "EVEN", 8.0, faint());
+    commands.entity(advantage).insert(CaptureAdvantage);
+
+    add_divider(commands, panel, false, 1.0, 0.10);
+    spawn_capture_section(commands, assets, panel, ChessColor::Black);
+    add_divider(commands, panel, false, 1.0, 0.10);
+    spawn_capture_section(commands, assets, panel, ChessColor::White);
+}
+
+fn spawn_capture_section(
+    commands: &mut Commands,
+    assets: &UiAssets,
+    panel: Entity,
+    captured_color: ChessColor,
+) {
+    let section = add_node(
+        commands,
+        panel,
+        Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(7.0),
+            ..default()
+        },
+    );
+    let header = add_node(
+        commands,
+        section,
+        Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    let label = add_node(
+        commands,
+        header,
+        Node {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(6.0),
+            ..default()
+        },
+    );
+    let swatch = commands
+        .spawn((
+            Node {
+                width: Val::Px(6.0),
+                height: Val::Px(6.0),
+                ..default()
+            },
+            BackgroundColor(if captured_color == ChessColor::White {
+                ivory_piece()
+            } else {
+                walnut_piece()
+            }),
+            BorderRadius::MAX,
+        ))
+        .id();
+    commands.entity(label).add_child(swatch);
+    let caption = if captured_color == ChessColor::White {
+        "TAKEN BY BLACK"
+    } else {
+        "TAKEN BY WHITE"
+    };
+    add_text(commands, label, &assets.sans_bold, caption, 8.0, muted());
+    let count = add_text(commands, header, &assets.sans_medium, "0", 9.0, faint());
+    commands.entity(count).insert(CaptureCount(captured_color));
+
+    let grid = commands
+        .spawn((
+            CaptureGrid(captured_color),
+            Node {
+                width: Val::Percent(100.0),
+                min_height: Val::Px(36.0),
+                flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
+                align_content: AlignContent::FlexStart,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(6.0),
+                row_gap: Val::Px(6.0),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(section).add_child(grid);
+    spawn_capture_empty(commands, assets, grid);
+}
+
+fn spawn_capture_empty(commands: &mut Commands, assets: &UiAssets, grid: Entity) {
+    let wrap = add_node(
+        commands,
+        grid,
+        Node {
+            width: Val::Percent(100.0),
+            height: Val::Px(36.0),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    );
+    add_text(
+        commands,
+        wrap,
+        &assets.serif_italic,
+        "Nothing taken",
+        12.5,
+        faint(),
+    );
 }
 
 fn spawn_move_panel(commands: &mut Commands, assets: &UiAssets, root: Entity) {
@@ -2213,6 +2437,193 @@ fn sync_topbar(
         } else {
             muted()
         };
+    }
+}
+
+fn animate_capture_panel(
+    time: Res<Time>,
+    game: Res<Game>,
+    mut ui: ResMut<UiState>,
+    mut panels: Query<&mut Node, With<CapturePanel>>,
+) {
+    let target = if game.captured_of(ChessColor::White).is_empty()
+        && game.captured_of(ChessColor::Black).is_empty()
+    {
+        0.0
+    } else {
+        1.0
+    };
+    let blend = 1.0 - (-time.delta_secs() * 7.5).exp();
+    ui.capture_anim += (target - ui.capture_anim) * blend;
+    if (ui.capture_anim - target).abs() < 0.001 {
+        ui.capture_anim = target;
+    }
+    let eased = ui.capture_anim * ui.capture_anim * (3.0 - 2.0 * ui.capture_anim);
+    let left = Val::Px(-280.0 + 324.0 * eased);
+    for mut node in &mut panels {
+        if node.left != left {
+            node.left = left;
+        }
+    }
+}
+
+fn sync_capture_meta(
+    game: Res<Game>,
+    mut counts: Query<(&CaptureCount, &mut Text), Without<CaptureAdvantage>>,
+    mut advantage: Query<
+        (&mut Text, &mut TextColor),
+        (With<CaptureAdvantage>, Without<CaptureCount>),
+    >,
+) {
+    for (label, mut text) in &mut counts {
+        let value = game.captured_of(label.0).len().to_string();
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+    let lead = game.material_score(ChessColor::White);
+    let (label, color) = if lead > 0 {
+        (format!("WHITE +{lead}"), gold())
+    } else if lead < 0 {
+        (format!("BLACK +{}", -lead), gold())
+    } else {
+        ("EVEN".to_string(), faint())
+    };
+    for (mut text, mut text_color) in &mut advantage {
+        if text.0 != label {
+            text.0 = label.clone();
+        }
+        text_color.0 = color;
+    }
+}
+
+fn sync_capture_grid(
+    mut commands: Commands,
+    assets: Res<UiAssets>,
+    game: Res<Game>,
+    mut ui: ResMut<UiState>,
+    grids: Query<(Entity, &CaptureGrid)>,
+    children: Query<&Children>,
+) {
+    let captured = [
+        game.captured_of(ChessColor::White).to_vec(),
+        game.captured_of(ChessColor::Black).to_vec(),
+    ];
+    if ui.last_captured[0] == captured[0] && ui.last_captured[1] == captured[1] {
+        return;
+    }
+    let previous = std::mem::replace(&mut ui.last_captured, captured.clone());
+
+    for (grid, marker) in &grids {
+        if let Ok(kids) = children.get(grid) {
+            for child in kids.iter() {
+                commands.entity(child).despawn();
+            }
+        }
+        let index = capture_index(marker.0);
+        let kinds = &captured[index];
+        if kinds.is_empty() {
+            spawn_capture_empty(&mut commands, &assets, grid);
+            continue;
+        }
+        let previous_len = previous[index].len();
+        for (order, kind) in kinds.iter().enumerate() {
+            spawn_capture_chip(
+                &mut commands,
+                &assets,
+                grid,
+                marker.0,
+                *kind,
+                order >= previous_len,
+            );
+        }
+    }
+}
+
+fn spawn_capture_chip(
+    commands: &mut Commands,
+    assets: &UiAssets,
+    grid: Entity,
+    color: ChessColor,
+    kind: Kind,
+    appear: bool,
+) {
+    let background = if appear {
+        Color::srgba(0.824, 0.675, 0.420, 0.18)
+    } else {
+        capture_chip_bg(color)
+    };
+    let border = if appear {
+        Color::srgba(0.92, 0.76, 0.48, 0.62)
+    } else {
+        capture_chip_border(color)
+    };
+    let glyph = if appear {
+        capture_glyph(color).with_alpha(0.0)
+    } else {
+        capture_glyph(color)
+    };
+    let chip = commands
+        .spawn((
+            CaptureChip(color),
+            Node {
+                width: Val::Px(36.0),
+                height: Val::Px(36.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(background),
+            BorderColor(border),
+            BorderRadius::all(Val::Px(9.0)),
+        ))
+        .id();
+    commands.entity(grid).add_child(chip);
+    add_text(
+        commands,
+        chip,
+        &assets.symbols,
+        Piece::new(color, kind).glyph().to_string(),
+        23.0,
+        glyph,
+    );
+    if appear {
+        commands.entity(chip).insert(CaptureAppear { elapsed: 0.0 });
+    }
+}
+
+fn animate_capture_chips(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut chips: Query<(
+        Entity,
+        &mut CaptureAppear,
+        &CaptureChip,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &Children,
+    )>,
+    mut text_colors: Query<&mut TextColor>,
+) {
+    for (entity, mut appear, chip, mut background, mut border, children) in &mut chips {
+        appear.elapsed += time.delta_secs();
+        let t = (appear.elapsed / 0.55).clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - t).powi(3);
+        let glow_background = Color::srgba(0.824, 0.675, 0.420, 0.18);
+        let glow_border = Color::srgba(0.92, 0.76, 0.48, 0.62);
+        background.0 = capture_chip_bg(chip.0).mix(&glow_background, 1.0 - eased);
+        border.0 = capture_chip_border(chip.0).mix(&glow_border, 1.0 - eased);
+        for child in children.iter() {
+            if let Ok(mut color) = text_colors.get_mut(child) {
+                color.0 = capture_glyph(chip.0).with_alpha(eased);
+            }
+        }
+        if t >= 1.0 {
+            background.0 = capture_chip_bg(chip.0);
+            border.0 = capture_chip_border(chip.0);
+            commands.entity(entity).remove::<CaptureAppear>();
+        }
     }
 }
 
