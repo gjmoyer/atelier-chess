@@ -186,4 +186,8 @@ All board, piece, sky, marker, icon and sound assets in this repository are gene
 procedurally by the project's own scripts. Fonts are used under the SIL Open Font License:
 Cormorant Garamond, Manrope and Noto Sans Symbols 2. Licence texts are in `licenses/`.
 
-The application and the Atelier engine are MIT licensed; see `LICENSE`.
+## License
+
+Atelier Chess and its native engine are released under the [MIT License](LICENSE).
+
+Copyright © 2026 Greg Moyer.

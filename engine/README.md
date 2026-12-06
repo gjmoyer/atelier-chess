@@ -41,3 +41,7 @@ cargo test -p atelier-engine
 The suite covers start-position and Kiwipete perft, en passant, promotion and castling,
 incremental hash consistency, back-rank and queen mates, a free-queen tactic,
 cancellation and legal moves at every level.
+
+## License
+
+MIT — see the repository's [LICENSE](../LICENSE). Copyright © 2026 Greg Moyer.
