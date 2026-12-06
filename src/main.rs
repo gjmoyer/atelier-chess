@@ -9,6 +9,7 @@ mod game;
 mod geometry;
 mod input;
 mod pieces;
+mod record;
 mod ui;
 mod world;
 
@@ -28,6 +29,7 @@ use crate::config::ConfigPlugin;
 use crate::game::GamePlugin;
 use crate::input::InputPlugin;
 use crate::pieces::PiecesPlugin;
+use crate::record::RecordPlugin;
 use crate::ui::{UiPlugin, UiState};
 use crate::world::WorldPlugin;
 
@@ -96,7 +98,7 @@ fn main() {
     if std::env::var("ATELIER_CAPTURE").is_err() {
         app.add_plugins(ConfigPlugin);
     }
-    app.add_plugins((GamePlugin, AiPlugin, AudioPlugin, UiPlugin));
+    app.add_plugins((GamePlugin, AiPlugin, AudioPlugin, UiPlugin, RecordPlugin));
 
     if std::env::var("ATELIER_CAPTURE").is_ok() {
         app.init_resource::<CaptureState>()

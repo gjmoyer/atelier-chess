@@ -46,10 +46,10 @@ pub const SCENES: [SceneDef; 6] = [
         thumbnail: "scenes/moss.png",
     },
     SceneDef {
-        name: "Atelier Abstract",
-        short: "Abstract",
-        caption: "An oil study in ochre and sage",
-        thumbnail: "scenes/abstract.png",
+        name: "Cherry Blossom",
+        short: "Sakura",
+        caption: "A sakura in bloom, petals on the wind",
+        thumbnail: "scenes/sakura.png",
     },
     SceneDef {
         name: "Coastal Dusk",
@@ -67,6 +67,9 @@ pub struct Atmosphere {
     pub transition: f32,
     pub anim_time: f32,
     pub motion: bool,
+    /// Eased 0..1 follow of `motion`, so pausing and resuming the sky never
+    /// snaps. The shader also receives this as its motion amount.
+    pub motion_blend: f32,
 }
 
 impl Default for Atmosphere {
@@ -77,6 +80,7 @@ impl Default for Atmosphere {
             transition: 0.0,
             anim_time: 0.0,
             motion: true,
+            motion_blend: 1.0,
         }
     }
 }
@@ -93,6 +97,11 @@ impl Atmosphere {
 
     pub fn toggle_motion(&mut self) {
         self.motion = !self.motion;
+    }
+
+    pub fn set_motion(&mut self, enabled: bool) {
+        self.motion = enabled;
+        self.motion_blend = if enabled { 1.0 } else { 0.0 };
     }
 }
 
@@ -182,9 +191,13 @@ fn paint_sky(
     mut materials: ResMut<Assets<SkyMaterial>>,
 ) {
     let dt = time.delta_secs();
-    if atmosphere.motion {
-        atmosphere.anim_time += dt;
+    let target = if atmosphere.motion { 1.0 } else { 0.0 };
+    let ease = 1.0 - (-dt * 3.5).exp();
+    atmosphere.motion_blend += (target - atmosphere.motion_blend) * ease;
+    if (atmosphere.motion_blend - target).abs() < 0.001 {
+        atmosphere.motion_blend = target;
     }
+    atmosphere.anim_time += dt * atmosphere.motion_blend;
     atmosphere.transition = (atmosphere.transition - dt / 1.15).max(0.0);
 
     let aspect = windows
@@ -199,7 +212,7 @@ fn paint_sky(
             scene: atmosphere.scene as f32,
             previous_scene: atmosphere.from_scene as f32,
             transition: atmosphere.transition,
-            motion: if atmosphere.motion { 1.0 } else { 0.0 },
+            motion: atmosphere.motion_blend,
             vignette: 0.38,
             parallax: 0.0,
         };

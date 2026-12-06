@@ -13,6 +13,7 @@ use crate::backdrop::{Atmosphere, SCENES};
 use crate::camera::CameraRig;
 use crate::chess::{Color as ChessColor, GameStatus, Kind, Piece};
 use crate::game::{Game, GameRequests, GameSettings, Opponent};
+use crate::record::{LEVELS, MatchRecord, Outcome};
 
 // --------------------------------------------------------------------- theme
 
@@ -222,6 +223,21 @@ struct MoveList;
 struct MoveMeta;
 
 #[derive(Component)]
+struct RecordRow(Level);
+
+#[derive(Component)]
+struct RecordLevelLabel(Level);
+
+#[derive(Component)]
+struct RecordCount {
+    level: Level,
+    outcome: Outcome,
+}
+
+#[derive(Component)]
+struct RecordTotal;
+
+#[derive(Component)]
 struct ViewLabel;
 
 #[derive(Component)]
@@ -325,6 +341,7 @@ impl Plugin for UiPlugin {
                     paint_generic_buttons,
                     sync_topbar,
                     sync_players,
+                    sync_record,
                     sync_capture_meta,
                     sync_capture_grid,
                     sync_turn,
@@ -622,6 +639,7 @@ fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
     spawn_topbar(&mut commands, &assets, root);
     spawn_player_panel(&mut commands, &assets, root);
     spawn_capture_panel(&mut commands, &assets, root);
+    spawn_record_panel(&mut commands, &assets, root);
     spawn_move_panel(&mut commands, &assets, root);
     spawn_turn_pill(&mut commands, &assets, root);
     spawn_settings(&mut commands, &assets, root);
@@ -1139,6 +1157,172 @@ fn spawn_capture_empty(commands: &mut Commands, assets: &UiAssets, grid: Entity)
         12.5,
         faint(),
     );
+}
+
+fn spawn_record_panel(commands: &mut Commands, assets: &UiAssets, root: Entity) {
+    let panel = add_panel(commands, root, 312.0, 16.0);
+    commands.entity(panel).insert(Node {
+        position_type: PositionType::Absolute,
+        right: Val::Px(44.0),
+        top: Val::Px(150.0),
+        width: Val::Px(312.0),
+        padding: UiRect::all(Val::Px(16.0)),
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(8.0),
+        border: UiRect::all(Val::Px(1.0)),
+        ..default()
+    });
+
+    let header = add_node(
+        commands,
+        panel,
+        Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::FlexEnd,
+            ..default()
+        },
+    );
+    let title = add_node(
+        commands,
+        header,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(1.0),
+            ..default()
+        },
+    );
+    add_text(
+        commands,
+        title,
+        &assets.sans_bold,
+        "MATCH RECORD",
+        9.5,
+        gold(),
+    );
+    add_text(
+        commands,
+        title,
+        &assets.serif_medium,
+        "The Record",
+        24.0,
+        cream(),
+    );
+    add_text(commands, header, &assets.sans, "VS ATELIER", 9.0, faint());
+
+    add_divider(commands, panel, false, 1.0, 0.10);
+
+    let table = add_node(
+        commands,
+        panel,
+        Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(3.0),
+            ..default()
+        },
+    );
+    let headings = add_node(
+        commands,
+        table,
+        Node {
+            width: Val::Percent(100.0),
+            height: Val::Px(14.0),
+            padding: UiRect::horizontal(Val::Px(6.0)),
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    add_text_styled(
+        commands,
+        headings,
+        &assets.sans_bold,
+        "LEVEL",
+        8.0,
+        faint(),
+        Node {
+            flex_grow: 1.0,
+            ..default()
+        },
+        None,
+    );
+    for label in ["WON", "LOST", "DRAWN"] {
+        add_text_center(
+            commands,
+            headings,
+            &assets.sans_bold,
+            label,
+            8.0,
+            faint(),
+            Node {
+                width: Val::Px(44.0),
+                ..default()
+            },
+        );
+    }
+    for level in LEVELS {
+        spawn_record_row(commands, assets, table, level);
+    }
+
+    add_divider(commands, panel, false, 1.0, 0.10);
+    let total = add_text(commands, panel, &assets.serif_italic, "", 12.5, muted());
+    commands.entity(total).insert(RecordTotal);
+}
+
+fn spawn_record_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, level: Level) {
+    let row = commands
+        .spawn((
+            RecordRow(level),
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(26.0),
+                padding: UiRect::horizontal(Val::Px(6.0)),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            BorderColor(Color::NONE),
+            BorderRadius::all(Val::Px(6.0)),
+        ))
+        .id();
+    commands.entity(parent).add_child(row);
+
+    let label = add_text_styled(
+        commands,
+        row,
+        &assets.serif_medium,
+        level.label(),
+        15.0,
+        cream().with_alpha(0.78),
+        Node {
+            flex_grow: 1.0,
+            ..default()
+        },
+        None,
+    );
+    commands.entity(label).insert(RecordLevelLabel(level));
+
+    for outcome in [Outcome::Win, Outcome::Loss, Outcome::Draw] {
+        let count = add_text_center(
+            commands,
+            row,
+            &assets.sans_bold,
+            "0",
+            12.0,
+            faint(),
+            Node {
+                width: Val::Px(44.0),
+                ..default()
+            },
+        );
+        commands
+            .entity(count)
+            .insert(RecordCount { level, outcome });
+    }
 }
 
 fn spawn_move_panel(commands: &mut Commands, assets: &UiAssets, root: Entity) {
@@ -2766,6 +2950,74 @@ fn sync_players(
         };
         if text.0 != string {
             text.0 = string;
+        }
+    }
+}
+
+fn sync_record(
+    record: Res<MatchRecord>,
+    settings: Res<GameSettings>,
+    mut rows: Query<(&RecordRow, &mut BackgroundColor, &mut BorderColor)>,
+    mut labels: Query<(&RecordLevelLabel, &mut TextColor), Without<RecordCount>>,
+    mut counts: Query<
+        (&RecordCount, &mut Text, &mut TextColor),
+        (Without<RecordTotal>, Without<RecordLevelLabel>),
+    >,
+    mut total: Query<&mut Text, (With<RecordTotal>, Without<RecordCount>)>,
+) {
+    for (row, mut background, mut border) in &mut rows {
+        let active = row.0 == settings.level;
+        background.0 = if active {
+            Color::srgba(0.824, 0.675, 0.420, 0.10)
+        } else {
+            Color::NONE
+        };
+        border.0 = if active {
+            Color::srgba(0.824, 0.675, 0.420, 0.22)
+        } else {
+            Color::NONE
+        };
+    }
+    for (label, mut color) in &mut labels {
+        color.0 = if label.0 == settings.level {
+            gold()
+        } else {
+            cream().with_alpha(0.78)
+        };
+    }
+    for (count, mut text, mut color) in &mut counts {
+        let entry = record.at(count.level);
+        let value = match count.outcome {
+            Outcome::Win => entry.wins,
+            Outcome::Loss => entry.losses,
+            Outcome::Draw => entry.draws,
+        };
+        let string = value.to_string();
+        if text.0 != string {
+            text.0 = string;
+        }
+        color.0 = if value == 0 {
+            faint()
+        } else {
+            match count.outcome {
+                Outcome::Win => gold(),
+                Outcome::Loss => cream().with_alpha(0.82),
+                Outcome::Draw => muted(),
+            }
+        };
+    }
+    let overall = record.total();
+    let string = if overall.games() == 0 {
+        "No matches yet — the board awaits.".to_string()
+    } else {
+        format!(
+            "All levels · {} won · {} lost · {} drawn",
+            overall.wins, overall.losses, overall.draws
+        )
+    };
+    for mut text in &mut total {
+        if text.0 != string {
+            text.0 = string.clone();
         }
     }
 }

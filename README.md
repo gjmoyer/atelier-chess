@@ -30,13 +30,17 @@ computer opponent and configurable skill levels.
 - Camera views that sweep between the classic eye-level composition and a full overhead
   board view. Drag to orbit, scroll to zoom, or press `V`.
 - Six procedural atmospheres, painted live in WGSL and subtly animated:
-  **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Atelier Abstract**,
+  **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Cherry Blossom**
+  — a sakura in full bloom with petals drifting through the frame — and
   **Coastal Dusk**.
 - A design studio for changing scene, side, opponent, skill, camera style, ambient
   motion and sound. Preferences persist between launches.
 - Match UI with legal-move dots, capture rings, last-move glow, selected piece, check
   glow, captured pieces, material advantage, SAN move ledger, undo, new game, promotion
   chooser and game-over card.
+- **A house ledger:** wins, losses and draws against the Atelier are recorded at each
+  skill level and kept between launches. The quiet record panel above the move ledger
+  highlights the level you are playing.
 - A **captured-piece reliquary** that glides in beside the board when the first piece
   falls: both sides' trophies, a material-advantage badge and a soft arrival glow.
   Each tray has room for all fifteen capturable pieces and expands as they arrive.
@@ -149,6 +153,7 @@ src/
   camera.rs      cinematic orbit camera and presets
   backdrop.rs    atmosphere resource and sky material
   ui.rs          HUD, design studio, match ledger, modals
+  record.rs      persisted wins, losses and draws per skill level
   audio.rs       synthesized sound effects
   config.rs      persisted settings
 engine/
@@ -174,7 +179,8 @@ en passant, promotion, stalemate, back-rank mate, SAN generation and threefold
 repetition in the app rules, plus engine perft, incremental-hash consistency, exact
 root sampling for the lower levels, quiescence checkmates and draws, tactical mates,
 cancellation and a round-trip test that feeds real engine moves back through the app's
-legality checks. Undo semantics for local and Atelier matches are covered as well.
+legality checks. Undo semantics for local and Atelier matches are covered as well,
+along with the match record's per-level tallies and once-per-game settlement.
 
 For development, hidden QA modes can render reference captures without a screenshot
 tool:

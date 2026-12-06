@@ -24,11 +24,15 @@ impl Plugin for ConfigPlugin {
     }
 }
 
-fn config_path() -> Option<PathBuf> {
+pub(crate) fn config_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     let dir = PathBuf::from(home).join("Library/Application Support/Atelier Chess");
     fs::create_dir_all(&dir).ok()?;
-    Some(dir.join("settings.conf"))
+    Some(dir)
+}
+
+fn config_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("settings.conf"))
 }
 
 fn load_preferences(
@@ -70,7 +74,7 @@ fn load_preferences(
                 settings.sound = value.trim() != "0";
             }
             "motion" => {
-                atmosphere.motion = value.trim() != "0";
+                atmosphere.set_motion(value.trim() != "0");
             }
             "opponent" => {
                 settings.opponent = if value.trim() == "local" {
