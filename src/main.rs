@@ -322,7 +322,7 @@ fn capture_storyboard(
             atmosphere.gust = 1.0;
             commands
                 .spawn(Screenshot::primary_window())
-                .observe(save_to_disk("captures/08_pixel_sakura.png"));
+                .observe(save_to_disk("captures/08_cherry_blossom.png"));
             state.next_at = state.frame + 25;
             state.stage = 17;
         }

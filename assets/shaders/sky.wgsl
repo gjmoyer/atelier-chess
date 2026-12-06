@@ -483,9 +483,9 @@ fn sakura_petal(q: vec2<f32>) -> f32 {
     return max(body, -notch);
 }
 
-fn falling_petals(col_in: vec3<f32>, p: vec2<f32>, t: f32) -> vec3<f32> {
+fn falling_petals(col_in: vec3<f32>, p: vec2<f32>, t: f32, gust: f32) -> vec3<f32> {
     var col = col_in;
-    for (var i = 0; i < 30; i = i + 1) {
+    for (var i = 0; i < 14; i = i + 1) {
         let fi = f32(i);
         let seed = hash21(vec2<f32>(fi * 13.7, 4.1));
         let cycle = 14.0 + seed * 11.0;
@@ -516,95 +516,31 @@ fn falling_petals(col_in: vec3<f32>, p: vec2<f32>, t: f32) -> vec3<f32> {
             }
         }
     }
-    return col;
-}
 
-fn pixel_blossom(seed: f32, light: f32, bottom: f32) -> vec3<f32> {
-    if (seed > 0.985) {
-        return vec3<f32>(1.0, 0.90, 0.92);
-    }
-    if (seed < 0.02) {
-        return vec3<f32>(0.66, 0.28, 0.41);
-    }
-    var col = vec3<f32>(0.90, 0.58, 0.68);
-    if (light > 0.70) {
-        col = vec3<f32>(0.98, 0.78, 0.83);
-    } else if (light < 0.38) {
-        col = vec3<f32>(0.77, 0.39, 0.52);
-    }
-    if (bottom > 0.60) {
-        col = col * 0.86;
-    }
-    return col;
-}
-
-fn pixel_bark(seed: f32, shade: f32) -> vec3<f32> {
-    var col = vec3<f32>(0.18, 0.105, 0.082);
-    if (seed > 0.92) {
-        col = vec3<f32>(0.31, 0.19, 0.14);
-    } else if (seed < 0.12) {
-        col = vec3<f32>(0.09, 0.05, 0.04);
-    }
-    if (shade > 0.70) {
-        col = col * 1.10;
-    }
-    return col;
-}
-
-fn pixel_petals(col_in: vec3<f32>, p: vec2<f32>, cell: f32, t: f32, gust: f32) -> vec3<f32> {
-    var col = col_in;
-    for (var i = 0; i < 26; i = i + 1) {
-        let fi = f32(i);
-        let seed = hash21(vec2<f32>(fi * 11.7, 3.1));
-        let cycle = 11.0 + seed * 13.0;
-        let phase = fract(t / cycle + hash21(vec2<f32>(fi, 9.7)));
-        if (phase < 0.50) {
-            let fade = smoothstep(0.0, 0.05, phase) * (1.0 - smoothstep(0.36, 0.42, phase));
-            let x = 0.10 + hash21(vec2<f32>(fi, 2.4)) * 1.42
-                + sin(t * (0.6 + seed * 0.7) + seed * 12.0) * 0.035
-                + gust * sin(t * 9.0 + seed * 20.0) * 0.025
-                + phase * 0.06;
-            let y = 0.16 + (phase / 0.50) * 0.76
-                + sin(t * 2.1 + seed * 31.0) * 0.004;
-            let angle = t * (0.8 + seed * 1.7) + seed * 6.283;
-            let size = cell * (2.6 + seed * 2.2);
-            let q = rotate2(p - vec2<f32>(x, y), angle) / size;
-            let d = sakura_petal(q);
-            if (d < 0.06) {
-                var tint = vec3<f32>(0.96, 0.68, 0.77);
-                if (seed > 0.66) {
-                    tint = vec3<f32>(1.0, 0.86, 0.89);
-                } else if (seed < 0.25) {
-                    tint = vec3<f32>(0.84, 0.46, 0.59);
-                }
-                if (d > -0.12) {
-                    tint = tint * 0.80;
-                }
-                col = mix(col, tint, fade);
-            }
-        }
-    }
-
-    // The flurry shaken loose by a click.
+    // A flurry thrown loose by a click.
     if (gust > 0.01) {
-        for (var i = 0; i < 30; i = i + 1) {
+        for (var i = 0; i < 24; i = i + 1) {
             let fi = f32(i);
-            let seed = hash21(vec2<f32>(fi * 5.3, 8.9));
-            let phase = fract(t * (0.32 + seed * 0.30) + seed * 5.0);
-            let x = 0.15 + hash21(vec2<f32>(fi, 4.2)) * 1.30
-                + sin(t * 2.5 + seed * 9.0) * 0.07;
-            let y = 0.12 + phase * 0.75;
-            let angle = t * (1.0 + seed * 2.0) + seed * 6.283;
-            let size = cell * (3.0 + seed * 2.5);
+            let seed = hash21(vec2<f32>(fi * 7.7, 5.3));
+            let phase = fract(t * (0.24 + seed * 0.30) + seed * 7.0);
+            let x = 0.10 + hash21(vec2<f32>(fi, 3.8)) * 1.40
+                + sin(t * 2.3 + seed * 17.0) * 0.06;
+            let y = 0.10 + phase * 0.88;
+            let angle = t * (1.1 + seed * 2.1) + seed * 6.283;
+            let size = 0.012 + seed * 0.007;
             let q = rotate2(p - vec2<f32>(x, y), angle) / size;
             let d = sakura_petal(q);
-            if (d < 0.06) {
+            let mask = (1.0 - smoothstep(-0.02, 0.04, d)) * smoothstep(0.02, 0.12, gust);
+            if (mask > 0.001) {
                 let tint = mix(
-                    vec3<f32>(0.88, 0.48, 0.60),
-                    vec3<f32>(1.0, 0.80, 0.84),
-                    hash21(vec2<f32>(fi, 1.1))
+                    vec3<f32>(0.93, 0.55, 0.66),
+                    vec3<f32>(1.0, 0.86, 0.89),
+                    hash21(vec2<f32>(fi, 8.2))
                 );
-                col = mix(col, tint, smoothstep(0.02, 0.12, gust));
+                let fold = 0.78 + 0.22 * cos(q.x * 2.6 + angle * 1.4);
+                let edge = smoothstep(-0.02, 0.10, d);
+                let petal_col = tint * fold - vec3<f32>(0.12, 0.04, 0.05) * edge;
+                col = mix(col, petal_col, mask * 0.95);
             }
         }
     }
@@ -612,79 +548,103 @@ fn pixel_petals(col_in: vec3<f32>, p: vec2<f32>, cell: f32, t: f32, gust: f32) -
 }
 
 fn sakura(uv: vec2<f32>, t: f32) -> vec3<f32> {
-    // A fixed grid of chunky pixels. Everything below is sampled at the
-    // centre of one pixel-cell, which keeps the whole scene crisp and blocky.
-    let cell = 1.0 / 240.0;
     let p = vec2<f32>(uv.x * settings.aspect, uv.y);
-    let id = floor(p / cell);
-    let pix = (id + 0.5) * cell;
-    let side = hash21(id + vec2<f32>(3.0, 5.0));
     let gust = settings.gust;
+    let sun = vec2<f32>(1.14, 0.09);
+    let sun_d = length((p - sun) * vec2<f32>(1.0, 1.35));
 
-    // The canopy breathes and shakes in whole-pixel steps when stirred.
-    let sway = sin(t * 1.1) * cell * 0.35;
-    let shake_x = floor(sin(t * 24.0) * 4.0 * gust) * cell;
-    let shake_y = floor(cos(t * 21.0) * 2.0 * gust) * cell * 0.5;
-    let cp = pix + vec2<f32>(sway + shake_x, shake_y);
+    // A soft spring sky with the sun low through the blossom.
+    var col = mix(
+        vec3<f32>(0.28, 0.52, 0.74),
+        vec3<f32>(0.98, 0.88, 0.80),
+        smoothstep(0.0, 0.95, uv.y)
+    );
+    col = col + vec3<f32>(1.0, 0.72, 0.40) * exp(-sun_d * 4.2) * 0.38;
+    col = mix(col, vec3<f32>(1.0, 0.97, 0.87), inv_smoothstep(0.012, 0.035, sun_d));
 
-    // Flat sky bands.
-    var col = vec3<f32>(0.60, 0.75, 0.82);
-    if (pix.y > 0.80) {
-        col = vec3<f32>(0.76, 0.84, 0.84);
-    }
+    let clouds = fbm(vec2<f32>(p.x * 1.1 + t * 0.004, uv.y * 6.5));
+    let cloud = smoothstep(0.54, 0.74, clouds) * smoothstep(0.62, 0.10, uv.y);
+    col = mix(col, vec3<f32>(1.0, 0.93, 0.89), cloud * 0.22);
 
-    // A few sparse pixel clouds, high in the sky.
-    let cloud = fbm(pix * vec2<f32>(1.7, 3.0) + vec2<f32>(t * 0.0015, 0.0));
-    if (pix.y < 0.24 && cloud > 0.76) {
-        col = vec3<f32>(0.91, 0.93, 0.91);
-    }
+    // A haze of further blossom trees gives the garden depth.
+    let haze = fbm(p * vec2<f32>(2.2, 3.6) + vec2<f32>(t * 0.002, 0.0));
+    let distant = smoothstep(0.48, 0.74, haze) * smoothstep(0.72, 0.34, uv.y);
+    col = mix(col, vec3<f32>(0.97, 0.75, 0.77), distant * 0.18);
 
-    // A small blocky sun.
-    if (pix.y < 0.24 && length((pix - vec2<f32>(1.22, 0.14)) * vec2<f32>(1.0, 1.3)) < 0.045) {
-        col = vec3<f32>(0.98, 0.93, 0.78);
-    }
+    let sway = vec2<f32>(
+        sin(t * 0.12 + uv.y * 3.0) * 0.0022,
+        cos(t * 0.10 + uv.x * 2.4) * 0.0014
+    );
+    let gust_shift = vec2<f32>(
+        sin(t * 23.0) * 0.010 * gust,
+        cos(t * 19.0) * 0.004 * gust
+    );
+    let canopy = sakura_canopy(p + sway + gust_shift, t);
+    let tree_d = sakura_tree(p);
+    let tree_mask = 1.0 - smoothstep(-0.002, 0.004, tree_d);
 
-    // A pale garden floor with a stepped, hand-drawn horizon.
-    let horizon = 0.84 + sin(pix.x * 2.4) * 0.010 + sin(pix.x * 6.1 + 1.0) * 0.004;
-    if (pix.y > horizon) {
-        col = vec3<f32>(0.70, 0.69, 0.60);
-        if (pix.y > horizon + cell * 1.5) {
-            col = vec3<f32>(0.77, 0.75, 0.66);
-        }
-        if (side > 0.94) {
-            col = vec3<f32>(0.94, 0.66, 0.73);
-        }
-        if (side < 0.03) {
-            col = vec3<f32>(0.54, 0.62, 0.47);
-        }
-    }
+    // A darker, offset mass underneath gives the blossom cloud some depth.
+    let canopy_shadow = sakura_canopy(p + vec2<f32>(-0.014, 0.016) + gust_shift, t * 0.85);
+    col = mix(col, vec3<f32>(0.30, 0.12, 0.18), canopy_shadow * 0.18);
 
-    let canopy = sakura_canopy(cp, t);
-    let back = sakura_canopy(cp + vec2<f32>(-0.012, 0.014), t * 0.85);
-    let light = fbm(cp * vec2<f32>(10.0, 12.0) + vec2<f32>(t * 0.008, 0.0));
-    let blossom_patch = hash21(floor(cp / (cell * 3.0)) + vec2<f32>(7.0, 11.0));
-    let bottom = smoothstep(0.18, 0.40, cp.y);
+    // The blossom mass, with deep rose in the shade and sunlight through it.
+    let warp = fbm(p * vec2<f32>(8.0, 10.0) + vec2<f32>(t * 0.006, 0.0));
+    let mass = fbm(p * vec2<f32>(34.0, 40.0) + vec2<f32>(t * 0.010, 0.0));
+    let depth = fbm(p * vec2<f32>(13.0, 16.0) + vec2<f32>(t * 0.004, 0.0));
+    let relief = canopy_relief(p, t);
+    let shade = smoothstep(0.0, 0.80, uv.y + (warp - 0.5) * 0.50);
+    var blossom = mix(
+        vec3<f32>(0.38, 0.13, 0.21),
+        vec3<f32>(1.0, 0.68, 0.72),
+        0.22 + 0.70 * warp
+    );
+    blossom = mix(blossom, vec3<f32>(1.0, 0.91, 0.90), smoothstep(0.62, 0.86, warp) * 0.35);
+    let deep_rose = smoothstep(0.55, 0.80, fbm(p * vec2<f32>(11.0, 13.0) + vec2<f32>(t * 0.003, 0.0)));
+    blossom = mix(blossom, vec3<f32>(0.48, 0.16, 0.25), deep_rose * 0.30);
+    blossom = blossom + vec3<f32>(0.34, 0.17, 0.09) * exp(-sun_d * 2.2) * 0.80;
+    blossom = mix(blossom, vec3<f32>(1.0, 0.88, 0.84), exp(-sun_d * 1.5) * 0.22);
+    blossom = blossom * (0.45 + 0.65 * relief + 0.35 * shade + 0.10 * depth);
+    col = mix(col, blossom, canopy * 0.95);
 
-    // A darker back layer peeks out beneath the lit blossom mass.
-    if (back > 0.24) {
-        col = vec3<f32>(0.62, 0.29, 0.41);
-    }
-    if (canopy > 0.22) {
-        col = pixel_blossom(blossom_patch, light, bottom);
-    }
+    // Gnarled bark, lit from the upper right.
+    let bark = fbm(vec2<f32>(p.x * 50.0, p.y * 17.0) + vec2<f32>(0.0, t * 0.002));
+    let grain = fbm(vec2<f32>(p.x * 170.0, p.y * 45.0) + vec2<f32>(0.0, t * 0.006));
+    let groove = smoothstep(0.42, 0.62, fbm(vec2<f32>(p.x * 110.0, p.y * 26.0) + vec2<f32>(0.0, t * 0.003)));
+    let crack = smoothstep(0.55, 0.72, fbm(vec2<f32>(p.x * 90.0, p.y * 24.0) + vec2<f32>(0.0, t * 0.004)));
+    var bark_col = mix(
+        vec3<f32>(0.010, 0.006, 0.005),
+        vec3<f32>(0.080, 0.045, 0.035),
+        bark * 0.62 + grain * 0.38
+    );
+    bark_col = bark_col * (0.72 + 0.38 * groove);
+    bark_col = mix(bark_col, vec3<f32>(0.006, 0.004, 0.003), crack * 0.50);
+    let streak = smoothstep(0.55, 0.78, fbm(vec2<f32>(p.x * 180.0, p.y * 12.0) + vec2<f32>(0.0, t * 0.002)));
+    bark_col = bark_col + vec3<f32>(0.050, 0.030, 0.018) * streak * 0.45;
+    let knot_a = length((p - vec2<f32>(1.34, 0.78)) * vec2<f32>(1.4, 0.8));
+    let knot_b = length((p - vec2<f32>(1.27, 0.62)) * vec2<f32>(1.3, 0.7));
+    let knots = (1.0 - smoothstep(0.012, 0.050, knot_a))
+        + (1.0 - smoothstep(0.009, 0.032, knot_b)) * 0.7;
+    bark_col = mix(bark_col, vec3<f32>(0.006, 0.004, 0.003), clamp(knots, 0.0, 1.0) * 0.55);
+    let moss = smoothstep(0.55, 0.78, fbm(p * vec2<f32>(24.0, 11.0)) + uv.y * 0.10)
+        * smoothstep(0.25, 0.80, uv.y);
+    bark_col = mix(bark_col, vec3<f32>(0.060, 0.080, 0.040), moss * 0.20);
+    let lit = smoothstep(0.0, 0.003, sakura_tree(p + vec2<f32>(0.004, -0.006)) - tree_d);
+    bark_col = bark_col + vec3<f32>(0.20, 0.11, 0.05) * lit * 0.90;
+    col = mix(col, bark_col, tree_mask * 0.96);
 
-    // The trunk and branches sit in front of the blossom.
-    let tree_d = sakura_tree(pix);
-    if (tree_d < 0.0) {
-        let bark_id = hash21(floor(pix / (cell * 4.0)) + vec2<f32>(4.0, 9.0));
-        let bark_shade = fbm(vec2<f32>(pix.x * 44.0, pix.y * 17.0) + vec2<f32>(0.0, t * 0.002));
-        col = pixel_bark(bark_id, bark_shade);
-        if (tree_d > -0.004) {
-            col = col * 1.25;
-        }
-    }
+    // Individual five-petaled flowers over the mass. Two offset layers and a
+    // low-frequency patch mask keep the canopy from reading as flat lace.
+    let flower_patch = smoothstep(0.48, 0.72, fbm(p * vec2<f32>(6.5, 7.5) + vec2<f32>(t * 0.008, 0.0)));
+    let flowers_a = sakura_flowers(p + sway + gust_shift, t);
+    let flowers_b = sakura_flowers(p + vec2<f32>(0.017, 0.011) + gust_shift, t + 2.0);
+    col = mix(col, flowers_a.rgb, flowers_a.a * canopy * flower_patch * 0.62);
+    col = mix(col, flowers_b.rgb, flowers_b.a * canopy * (1.0 - flower_patch) * 0.34);
 
-    col = pixel_petals(col, pix, cell, t, gust);
+    // A final veil of foreground blossom softens the branches.
+    let front = canopy * smoothstep(0.42, 0.78, mass) * 0.25;
+    col = mix(col, vec3<f32>(1.0, 0.90, 0.90), front);
+    col = falling_petals(col, p, t, gust);
+    col = col + vec3<f32>(0.20, 0.11, 0.06) * exp(-sun_d * 4.0) * canopy * 0.35;
     return col;
 }
 

@@ -46,10 +46,10 @@ pub const SCENES: [SceneDef; 6] = [
         thumbnail: "scenes/moss.png",
     },
     SceneDef {
-        name: "Pixel Sakura",
-        short: "Pixels",
-        caption: "A pixel garden, stirred by a click",
-        thumbnail: "scenes/pixel_sakura.png",
+        name: "Cherry Blossom",
+        short: "Sakura",
+        caption: "A sakura in bloom, petals on the wind",
+        thumbnail: "scenes/sakura.png",
     },
     SceneDef {
         name: "Coastal Dusk",
