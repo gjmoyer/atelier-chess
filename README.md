@@ -1,10 +1,12 @@
 # Atelier Chess
 
-A cinematic, handcrafted chess atelier for macOS — a turned-wood board, a slow painted sky,
-and an interface designed to stay out of the way.
+A cinematic, handcrafted chess atelier for macOS — a turned-wood board, a slow painted
+sky, and an interface designed to stay out of the way. Play a friend at the same board,
+or sit down against the Atelier: a native engine with three levels of skill, from a
+forgiving studio spar to a deep club search.
 
-Built in Rust with [Bevy](https://bevy.org). This is **Stage 1**: a polished local
-two-player game. The computer opponent and configurable skill levels are the next stage.
+Built in Rust with [Bevy](https://bevy.org). This is **Stage 2**: the local game, the
+computer opponent and configurable skill levels.
 
 ![Atelier Chess](screenshots/front.png)
 
@@ -14,6 +16,14 @@ two-player game. The computer opponent and configurable skill levels are the nex
 
 - A fully playable chess rules engine — castling, en passant, promotion,
   check, checkmate, stalemate, the fifty-move rule and insufficient material.
+- **The Atelier opponent:** an original MIT-licensed engine, written for this app.
+  It uses bitboards, alpha-beta/PVS search with a transposition table, quiescence,
+  Zobrist hashing and a hand-tuned evaluation. No GPL chess engine is involved.
+- **Three levels of skill** — *Studio*, *Club* and *Master* — with distinct search
+  depth, time budget and move-sampling behaviour. The Atelier thinks in a cancellable
+  worker thread and shows a quiet “thinking” state in the match HUD.
+- **Two ways to play:** against the Atelier, or a local two-player match. White always
+  moves first; choose a side and the Atelier takes the other chair.
 - A real-time 3D set: lathed maple and walnut pieces, a beveled rosewood-and-maple board,
   a dark stone display plinth, brass inlay, soft directional shadows and HDR bloom.
 - Camera views that sweep between the classic eye-level composition and a full overhead
@@ -21,22 +31,23 @@ two-player game. The computer opponent and configurable skill levels are the nex
 - Six procedural atmospheres, painted live in WGSL and subtly animated:
   **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Atelier Abstract**,
   **Coastal Dusk**.
-- A design studio for changing scene, board side, camera style, ambient motion and sound.
-  Preferences persist between launches.
-- Local two-player match UI with legal-move dots, capture rings, last-move glow,
-  selected piece, check glow, captured pieces, material advantage, SAN move ledger,
-  undo, new game, promotion chooser and game-over card.
+- A design studio for changing scene, side, opponent, skill, camera style, ambient
+  motion and sound. Preferences persist between launches.
+- Match UI with legal-move dots, capture rings, last-move glow, selected piece, check
+  glow, captured pieces, material advantage, SAN move ledger, undo, new game, promotion
+  chooser and game-over card.
 - Synthesized wooden move, capture, check and finish sounds.
 - Mipmapped DDS wood textures and anisotropic filtering for clean grain at every angle.
 
-White always moves first. Choosing a side changes which side of the board you sit on;
-the other colour is a second local player in this stage.
+White always moves first. Choosing a side changes which side of the board you sit on.
+In a local match the other colour is a second human; against the Atelier it is the
+computer.
 
 ![Overhead camera](screenshots/overhead.png)
 *The overhead view keeps the board and both players in sight.*
 
 ![Design studio](screenshots/settings.png)
-*The design studio changes the atmosphere, side, camera and ambient motion.*
+*The design studio changes the atmosphere, side, opponent, skill, camera and motion.*
 
 ## Run it
 
@@ -77,12 +88,35 @@ No installer is required.
 | Undo | Undo in the move ledger |
 
 Click a piece to see its legal destinations. Click one to move. Pawns reaching the
-eighth rank open the promotion chooser.
+eighth rank open the promotion chooser. Against the Atelier, Undo takes back your last
+move together with the reply; in a local match it takes back one ply.
+
+## The opponent
+
+The Atelier runs on its own workspace crate, `atelier-engine`, and never touches the
+board directly. The app sends it a FEN, the engine searches, and the resulting UCI move
+is validated against the app's rules before it is animated. That keeps the display-side
+rules authoritative and makes a malformed engine move harmless.
+
+| Level | Search | Character |
+| --- | --- | --- |
+| **Studio** | depth 2, small time budget, samples near-best moves | Forgiving and varied; a relaxed evening game |
+| **Club** | depth 4, quiescence, samples a little | Sharp enough to punish loose pieces |
+| **Master** | depth 7, longer search, always the best line it finds | The full weight of the atelier |
+
+Searches are cancelled when the position, level or side changes, or when you start a
+new game or undo. A short, natural thinking pause keeps the opponent from snapping back
+instantly, and the board always settles before the Atelier begins to think.
 
 ## Design notes
 
-- **Engine:** `src/chess.rs` is independent of rendering, fully tested, and has no
-  dependencies. It is ready to be driven by an engine in Stage 2.
+- **Rules:** `src/chess.rs` is independent of rendering, fully tested, and has no
+  dependencies. It owns legality, SAN, status and the animation snapshots.
+- **Engine:** `engine/src/lib.rs` is a separate MIT crate with no dependencies. It
+  parses FEN, generates moves on a bitboard position, searches with PVS and quiescence,
+  and returns UCI. Its perft, hash, mate and cancellation tests live beside it.
+- **Threading:** `src/ai.rs` owns the worker thread, minimum thinking time, stale-search
+  checks, cancellation and the HUD's thinking state.
 - **Camera:** a damped spherical orbit with a classic and overhead framing. The
   point of view moves, the board stays the hero.
 - **Atmosphere:** a giant inward-facing sky dome with a custom unlit material. Screen-space
@@ -100,6 +134,7 @@ src/
   main.rs        app wiring, window, optional QA capture harness
   chess.rs       complete rules engine + perft tests
   game.rs        match state, input, legal-move markers, animations, audio cues
+  ai.rs          engine worker, cancellation, thinking state
   board.rs       board, inlay, plinth and contact shadow
   pieces.rs      lathed pieces and the sculpted knight
   geometry.rs    lathe, chamfered silhouettes, rounded slabs, sky dome
@@ -108,6 +143,8 @@ src/
   ui.rs          HUD, design studio, match ledger, modals
   audio.rs       synthesized sound effects
   config.rs      persisted settings
+engine/
+  src/lib.rs     native bitboard engine, evaluation, PVS search, tests
 assets/
   shaders/       animated atmosphere shader (WGSL)
   textures/      procedural wood/stone, markers, icons (PNG + mipmapped DDS)
@@ -118,26 +155,17 @@ scripts/
   package-macos.sh
 ```
 
-## Stage 2 — the computer opponent
-
-Stage 2 will add:
-
-- a small difficulty ladder (a deliberately gentle opening repertoire through to a
-  proper search engine),
-- side selection as “play as White/Black against the atelier”,
-- thinking indicator, evaluation hints and optional coach annotations.
-
-The board, rules engine and animation/input pipeline are already split from the UI so
-the opponent can be dropped in without changing the visual layer.
-
 ## Testing
 
 ```bash
-cargo test
+cargo test --workspace
 ```
 
 The suite includes start-position and Kiwipete perft checks, castling-through-check,
-en passant, promotion, stalemate, back-rank mate and SAN generation.
+en passant, promotion, stalemate, back-rank mate and SAN generation in the app rules,
+plus engine perft, incremental-hash consistency, tactical mates, cancellation and a
+round-trip test that feeds real engine moves back through the app's legality checks.
+Undo semantics for local and Atelier matches are covered as well.
 
 For development, hidden QA modes can render reference captures without a screenshot
 tool:
@@ -155,4 +183,4 @@ All board, piece, sky, marker, icon and sound assets in this repository are gene
 procedurally by the project's own scripts. Fonts are used under the SIL Open Font License:
 Cormorant Garamond, Manrope and Noto Sans Symbols 2. Licence texts are in `licenses/`.
 
-The application code is MIT licensed; see `LICENSE`.
+The application and the Atelier engine are MIT licensed; see `LICENSE`.

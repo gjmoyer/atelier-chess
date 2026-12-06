@@ -253,8 +253,13 @@ dependencies = [
 name = "atelier-chess"
 version = "0.1.0"
 dependencies = [
+ "atelier-engine",
  "bevy",
 ]
+
+[[package]]
+name = "atelier-engine"
+version = "0.1.0"
 
 [[package]]
 name = "atomic-waker"

@@ -1,3 +1,4 @@
+mod ai;
 mod audio;
 mod backdrop;
 mod board;
@@ -17,6 +18,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{MonitorSelection, PresentMode, WindowPosition, WindowResolution};
 
+use crate::ai::AiPlugin;
 use crate::audio::AudioPlugin;
 use crate::backdrop::BackdropPlugin;
 use crate::board::BoardPlugin;
@@ -88,7 +90,7 @@ fn main() {
         WorldPlugin,
         ConfigPlugin,
     ));
-    app.add_plugins((GamePlugin, AudioPlugin, UiPlugin));
+    app.add_plugins((GamePlugin, AiPlugin, AudioPlugin, UiPlugin));
 
     if std::env::var("ATELIER_CAPTURE").is_ok() {
         app.init_resource::<CaptureState>()
@@ -155,6 +157,7 @@ fn capture_storyboard(
     mut atmosphere: ResMut<backdrop::Atmosphere>,
     mut rig: ResMut<CameraRig>,
     mut game: ResMut<game::Game>,
+    mut settings: ResMut<game::GameSettings>,
     mut ui: ResMut<UiState>,
     mut exit: EventWriter<AppExit>,
     camera: Query<(), With<MainCamera>>,
@@ -163,6 +166,13 @@ fn capture_storyboard(
         return;
     }
     state.frame += 1;
+    if state.frame == 1 {
+        // Keep the storyboard deterministic even if the user's last session
+        // left the app on the black side or in a local match.
+        settings.side = ChessColor::White;
+        settings.opponent = game::Opponent::Atelier;
+        settings.level = atelier_engine::Level::Club;
+    }
     if state.frame < 90 || state.frame < state.next_at {
         return;
     }
@@ -237,9 +247,9 @@ fn capture_storyboard(
         8 => {
             set_scene(&mut atmosphere, 3);
             set_camera(&mut rig, 0.445, 16.6);
-            let e2 = crate::chess::Square::new(4, 1);
-            game.selected = Some(e2);
-            game.legal_selected = game.position.legal_moves_from(e2);
+            let b2 = crate::chess::Square::new(1, 1);
+            game.selected = Some(b2);
+            game.legal_selected = game.position.legal_moves_from(b2);
             state.next_at = state.frame + 55;
             state.stage = 9;
         }
@@ -247,6 +257,10 @@ fn capture_storyboard(
             commands
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk("captures/05_selected_pawn.png"));
+            state.next_at = state.frame + 30;
+            state.stage = 10;
+        }
+        10 => {
             game.selected = None;
             game.legal_selected.clear();
             game.pending_promotion = Some(game::PendingPromotion {
@@ -254,28 +268,32 @@ fn capture_storyboard(
                 to: crate::chess::Square::new(4, 7),
                 color: ChessColor::White,
             });
-            state.next_at = state.frame + 55;
-            state.stage = 10;
+            state.next_at = state.frame + 40;
+            state.stage = 11;
         }
-        10 => {
+        11 => {
             commands
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk("captures/06_promotion.png"));
+            state.next_at = state.frame + 30;
+            state.stage = 12;
+        }
+        12 => {
             game.pending_promotion = None;
             game.status = crate::chess::GameStatus::Checkmate {
                 winner: ChessColor::White,
             };
             ui.gameover_dismissed = false;
             ui.gameover_delay = 1.0;
-            state.next_at = state.frame + 55;
-            state.stage = 11;
+            state.next_at = state.frame + 40;
+            state.stage = 13;
         }
-        11 => {
+        13 => {
             commands
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk("captures/07_checkmate.png"));
             state.next_at = state.frame + 25;
-            state.stage = 12;
+            state.stage = 14;
         }
         _ => {
             exit.write(AppExit::Success);

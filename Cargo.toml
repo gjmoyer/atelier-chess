@@ -5,8 +5,13 @@ edition = "2024"
 description = "A cinematic, handcrafted chess atelier built with Bevy"
 license = "MIT"
 
+[workspace]
+members = [".", "engine"]
+resolver = "2"
+
 [dependencies]
 bevy = { version = "0.16.1", default-features = true, features = ["wav", "dds"] }
+atelier-engine = { path = "engine" }
 
 [profile.dev]
 opt-level = 1

@@ -5,11 +5,14 @@ use bevy::prelude::*;
 use bevy::ui::{FocusPolicy, UiScale};
 use bevy::window::PrimaryWindow;
 
+use atelier_engine::Level;
+
+use crate::ai::AiStatus;
 use crate::audio::{Sfx, SfxQueue};
 use crate::backdrop::{Atmosphere, SCENES};
 use crate::camera::CameraRig;
 use crate::chess::{Color as ChessColor, GameStatus, Kind};
-use crate::game::{Game, GameRequests, GameSettings};
+use crate::game::{Game, GameRequests, GameSettings, Opponent};
 
 // --------------------------------------------------------------------- theme
 
@@ -108,6 +111,8 @@ pub enum UiAction {
     CloseSettings,
     SetScene(usize),
     SetSide(ChessColor),
+    SetOpponent(Opponent),
+    SetLevel(Level),
     SetOverhead(bool),
     ToggleMotion,
     NewGame,
@@ -151,6 +156,12 @@ struct ActiveRail(ChessColor);
 struct YouChip(ChessColor);
 
 #[derive(Component)]
+struct AiChip(ChessColor);
+
+#[derive(Component)]
+struct MatchModeLabel;
+
+#[derive(Component)]
 struct CapturedLabel(ChessColor);
 
 #[derive(Component)]
@@ -190,6 +201,24 @@ struct SideButton(ChessColor);
 struct SideLabel(ChessColor);
 
 #[derive(Component)]
+struct OpponentButton(Opponent);
+
+#[derive(Component)]
+struct OpponentLabel(Opponent);
+
+#[derive(Component)]
+struct OpponentCaption;
+
+#[derive(Component)]
+struct LevelButton(Level);
+
+#[derive(Component)]
+struct LevelLabel(Level);
+
+#[derive(Component)]
+struct LevelCaption;
+
+#[derive(Component)]
 struct CameraButton(bool);
 
 #[derive(Component)]
@@ -217,6 +246,9 @@ struct GameOverLayer;
 struct GameOverTitle;
 
 #[derive(Component)]
+struct UndoButton;
+
+#[derive(Component)]
 struct GameOverSubtitle;
 
 #[derive(Component)]
@@ -237,12 +269,14 @@ impl Plugin for UiPlugin {
                     adapt_ui_scale,
                     handle_ui_actions,
                     animate_settings_panel,
+                    sync_undo_button,
                     paint_generic_buttons,
                     sync_topbar,
                     sync_players,
                     sync_turn,
                     sync_move_list,
                     sync_settings,
+                    sync_opponent_level,
                     sync_promotion,
                     sync_game_over,
                     sync_scene_caption,
@@ -677,7 +711,8 @@ fn spawn_player_panel(commands: &mut Commands, assets: &UiAssets, root: Entity) 
         },
     );
     add_text(commands, header, &assets.sans_bold, "PLAYERS", 9.5, gold());
-    add_text(commands, header, &assets.sans, "LOCAL MATCH", 9.0, faint());
+    let match_mode = add_text(commands, header, &assets.sans, "VS ATELIER", 9.0, faint());
+    commands.entity(match_mode).insert(MatchModeLabel);
 
     for color in [ChessColor::White, ChessColor::Black] {
         spawn_player_row(commands, assets, panel, color);
@@ -820,6 +855,23 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
     commands.entity(name_row).add_child(chip);
     add_text(commands, chip, &assets.sans_bold, "YOU", 7.0, gold());
 
+    let ai_chip = commands
+        .spawn((
+            AiChip(color),
+            Node {
+                padding: UiRect::new(Val::Px(5.0), Val::Px(5.0), Val::Px(2.0), Val::Px(2.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.82, 0.70, 0.48, 0.10)),
+            BorderColor(Color::srgba(0.82, 0.70, 0.48, 0.28)),
+            BorderRadius::all(Val::Px(5.0)),
+            Visibility::Hidden,
+        ))
+        .id();
+    commands.entity(name_row).add_child(ai_chip);
+    add_text(commands, ai_chip, &assets.sans_bold, "ATELIER", 7.0, gold());
+
     let captured = add_text(
         commands,
         info,
@@ -940,7 +992,7 @@ fn spawn_move_panel(commands: &mut Commands, assets: &UiAssets, root: Entity) {
             ..default()
         },
     );
-    spawn_small_button(
+    let undo = spawn_small_button(
         commands,
         assets,
         buttons,
@@ -948,6 +1000,7 @@ fn spawn_move_panel(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         "Undo",
         UiAction::Undo,
     );
+    commands.entity(undo).insert(UndoButton);
     spawn_small_button(
         commands,
         assets,
@@ -1118,9 +1171,9 @@ fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: Entity) {
                 right: Val::Px(-440.0),
                 width: Val::Px(440.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::new(Val::Px(30.0), Val::Px(30.0), Val::Px(28.0), Val::Px(24.0)),
+                padding: UiRect::new(Val::Px(30.0), Val::Px(30.0), Val::Px(24.0), Val::Px(18.0)),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(13.0),
+                row_gap: Val::Px(10.0),
                 border: UiRect::left(Val::Px(1.0)),
                 ..default()
             },
@@ -1169,7 +1222,7 @@ fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         commands,
         heading,
         &assets.serif,
-        "The Atmosphere",
+        "The Atelier",
         30.0,
         cream(),
     );
@@ -1206,7 +1259,7 @@ fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         commands,
         panel,
         &assets.serif_italic,
-        "Set the scene. The board remains the constant.",
+        "Set the scene. Choose your opponent.",
         14.0,
         muted(),
     );
@@ -1258,6 +1311,37 @@ fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         "Black",
         UiAction::SetSide(ChessColor::Black),
     );
+
+    add_divider(commands, panel, false, 1.0, 0.11);
+    add_section_label(commands, panel, &assets.sans_bold, "OPPONENT");
+    let opponent_caption = add_text(
+        commands,
+        panel,
+        &assets.sans,
+        "Play against the atelier or share the board.",
+        10.0,
+        muted(),
+    );
+    commands.entity(opponent_caption).insert(OpponentCaption);
+    let opponent_row = add_segmented_row(commands, assets, panel);
+    add_opponent_choice(commands, assets, opponent_row, Opponent::Local, "Local");
+    add_opponent_choice(commands, assets, opponent_row, Opponent::Atelier, "Atelier");
+
+    add_divider(commands, panel, false, 1.0, 0.11);
+    add_section_label(commands, panel, &assets.sans_bold, "SKILL");
+    let level_caption = add_text(
+        commands,
+        panel,
+        &assets.sans,
+        "How deeply the atelier thinks.",
+        10.0,
+        muted(),
+    );
+    commands.entity(level_caption).insert(LevelCaption);
+    let level_row = add_segmented_row(commands, assets, panel);
+    for level in [Level::Studio, Level::Club, Level::Master] {
+        add_level_choice(commands, assets, level_row, level);
+    }
 
     add_section_label(commands, panel, &assets.sans_bold, "CAMERA");
     add_text(
@@ -1316,15 +1400,6 @@ fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         11.0,
         ink(),
     );
-
-    add_text(
-        commands,
-        panel,
-        &assets.sans,
-        "Local two-player  ·  White always moves first",
-        8.5,
-        faint(),
-    );
 }
 
 fn spawn_scene_tile(
@@ -1342,7 +1417,7 @@ fn spawn_scene_tile(
             SceneTile(index),
             Node {
                 width: Val::Px(112.0),
-                height: Val::Px(88.0),
+                height: Val::Px(84.0),
                 padding: UiRect::all(Val::Px(2.0)),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(3.0),
@@ -1361,7 +1436,7 @@ fn spawn_scene_tile(
         tile,
         Node {
             width: Val::Percent(100.0),
-            height: Val::Px(64.0),
+            height: Val::Px(62.0),
             ..default()
         },
     );
@@ -1466,6 +1541,74 @@ fn add_side_choice(
         cream().with_alpha(0.72),
     );
     commands.entity(text).insert(SideLabel(color));
+}
+
+fn add_opponent_choice(
+    commands: &mut Commands,
+    assets: &UiAssets,
+    parent: Entity,
+    opponent: Opponent,
+    label: &str,
+) {
+    let button = commands
+        .spawn((
+            Button,
+            UiActionComponent(UiAction::SetOpponent(opponent)),
+            OpponentButton(opponent),
+            Node {
+                flex_grow: 1.0,
+                height: Val::Px(34.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            BorderColor(Color::NONE),
+            BorderRadius::all(Val::Px(8.0)),
+        ))
+        .id();
+    commands.entity(parent).add_child(button);
+    let text = add_text(
+        commands,
+        button,
+        &assets.sans_medium,
+        label,
+        10.5,
+        cream().with_alpha(0.72),
+    );
+    commands.entity(text).insert(OpponentLabel(opponent));
+}
+
+fn add_level_choice(commands: &mut Commands, assets: &UiAssets, parent: Entity, level: Level) {
+    let button = commands
+        .spawn((
+            Button,
+            UiActionComponent(UiAction::SetLevel(level)),
+            LevelButton(level),
+            Node {
+                flex_grow: 1.0,
+                height: Val::Px(34.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            BorderColor(Color::NONE),
+            BorderRadius::all(Val::Px(8.0)),
+        ))
+        .id();
+    commands.entity(parent).add_child(button);
+    let text = add_text(
+        commands,
+        button,
+        &assets.sans_medium,
+        level.label(),
+        10.0,
+        cream().with_alpha(0.72),
+    );
+    commands.entity(text).insert(LevelLabel(level));
 }
 
 fn add_camera_choice(
@@ -1918,6 +2061,14 @@ fn handle_ui_actions(
                 rig.set_side(side);
                 queue.0.push(Sfx::Ui);
             }
+            UiAction::SetOpponent(opponent) => {
+                settings.opponent = opponent;
+                queue.0.push(Sfx::Ui);
+            }
+            UiAction::SetLevel(level) => {
+                settings.level = level;
+                queue.0.push(Sfx::Ui);
+            }
             UiAction::SetOverhead(overhead) => {
                 rig.set_overhead(overhead);
                 queue.0.push(Sfx::Ui);
@@ -1934,7 +2085,7 @@ fn handle_ui_actions(
                 queue.0.push(Sfx::Ui);
             }
             UiAction::Undo => {
-                if !game.history.is_empty() {
+                if game.can_undo(&settings) {
                     requests.undo = true;
                     ui.gameover_dismissed = false;
                     ui.gameover_delay = 0.0;
@@ -1990,6 +2141,25 @@ fn animate_settings_panel(
     }
     for (mut color, _) in &mut scrim {
         color.0 = Color::srgba(0.025, 0.022, 0.018, 0.56 * eased);
+    }
+}
+
+fn sync_undo_button(
+    game: Res<Game>,
+    settings: Res<GameSettings>,
+    mut buttons: Query<&mut ButtonTone, With<UndoButton>>,
+) {
+    let enabled = game.can_undo(&settings);
+    for mut tone in &mut buttons {
+        if enabled {
+            tone.normal = Color::srgba(0.96, 0.91, 0.82, 0.045);
+            tone.hover = Color::srgba(0.824, 0.675, 0.420, 0.16);
+            tone.press = Color::srgba(0.824, 0.675, 0.420, 0.24);
+        } else {
+            tone.normal = Color::srgba(0.96, 0.91, 0.82, 0.018);
+            tone.hover = Color::srgba(0.96, 0.91, 0.82, 0.026);
+            tone.press = Color::srgba(0.96, 0.91, 0.82, 0.030);
+        }
     }
 }
 
@@ -2061,9 +2231,21 @@ fn sync_players(
     mut names: Query<(&PlayerName, &mut TextColor)>,
     mut bars: Query<(&ActiveBar, &mut BackgroundColor), Without<PlayerRow>>,
     mut rails: Query<(&ActiveRail, &mut BackgroundColor), (Without<ActiveBar>, Without<PlayerRow>)>,
-    mut chips: Query<(&YouChip, &mut Visibility)>,
-    mut captured: Query<(&CapturedLabel, &mut Text), Without<ScoreLabel>>,
-    mut scores: Query<(&ScoreLabel, &mut Text), Without<CapturedLabel>>,
+    mut chips: Query<(&YouChip, &mut Visibility), Without<AiChip>>,
+    mut ai_chips: Query<(&AiChip, &mut Visibility), Without<YouChip>>,
+    mut match_mode: Query<
+        &mut Text,
+        (
+            With<MatchModeLabel>,
+            Without<CapturedLabel>,
+            Without<ScoreLabel>,
+        ),
+    >,
+    mut captured: Query<
+        (&CapturedLabel, &mut Text),
+        (Without<ScoreLabel>, Without<MatchModeLabel>),
+    >,
+    mut scores: Query<(&ScoreLabel, &mut Text), (Without<CapturedLabel>, Without<MatchModeLabel>)>,
 ) {
     let active_side = game.position.turn;
     for (row, interaction, mut background, mut border) in &mut rows {
@@ -2110,6 +2292,24 @@ fn sync_players(
             Visibility::Hidden
         };
     }
+    let ai_color = settings.ai_color();
+    for (chip, mut visibility) in &mut ai_chips {
+        *visibility = if ai_color == Some(chip.0) {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    let mode = if settings.is_local() {
+        "LOCAL MATCH"
+    } else {
+        "VS ATELIER"
+    };
+    for mut text in &mut match_mode {
+        if text.0 != mode {
+            text.0 = mode.to_string();
+        }
+    }
     for (label, mut text) in &mut captured {
         let mut kinds = game.captured_of(label.0.opposite()).to_vec();
         kinds.sort_by_key(|kind| -kind.value());
@@ -2138,14 +2338,28 @@ fn sync_players(
 fn sync_turn(
     time: Res<Time>,
     game: Res<Game>,
+    settings: Res<GameSettings>,
+    ai: Res<AiStatus>,
     mut labels: Query<(&mut Text, &mut TextColor), With<TurnLabel>>,
     mut dots: Query<&mut BackgroundColor, With<TurnDot>>,
     mut pills: Query<&mut BorderColor, With<TurnPill>>,
 ) {
     let turn = game.position.turn;
+    let local = settings.is_local();
+    let ai_turn = !local && turn != settings.side;
     let (text, ink_color) = match game.status {
+        GameStatus::Active if ai_turn && ai.thinking => ("ATELIER IS THINKING".to_string(), gold()),
+        GameStatus::Active if ai_turn => ("ATELIER TO MOVE".to_string(), cream()),
+        GameStatus::Active if !local => ("YOUR MOVE".to_string(), cream()),
         GameStatus::Active => (format!("{} TO MOVE", turn.name().to_uppercase()), cream()),
+        GameStatus::Check if !local && turn == settings.side => {
+            ("YOU'RE IN CHECK".to_string(), danger())
+        }
         GameStatus::Check => (format!("{} IN CHECK", turn.name().to_uppercase()), danger()),
+        GameStatus::Checkmate { winner } if !local && winner == settings.side => {
+            ("CHECKMATE · YOU WIN".to_string(), gold())
+        }
+        GameStatus::Checkmate { .. } if !local => ("CHECKMATE · ATELIER WINS".to_string(), gold()),
         GameStatus::Checkmate { winner } => (
             format!("CHECKMATE · {} WINS", winner.name().to_uppercase()),
             gold(),
@@ -2159,9 +2373,13 @@ fn sync_turn(
         color.0 = ink_color;
     }
     let pulse = 0.68 + 0.32 * ((time.elapsed_secs() * 1.9).sin() * 0.5 + 0.5);
-    let dot_color = match turn {
-        ChessColor::White => cream().with_alpha(pulse),
-        ChessColor::Black => Color::srgba(0.66, 0.47, 0.32, pulse),
+    let dot_color = if ai.thinking && ai_turn {
+        gold().with_alpha(pulse)
+    } else {
+        match turn {
+            ChessColor::White => cream().with_alpha(pulse),
+            ChessColor::Black => Color::srgba(0.66, 0.47, 0.32, pulse),
+        }
     };
     for mut color in &mut dots {
         color.0 = if game.status.is_over() {
@@ -2173,6 +2391,7 @@ fn sync_turn(
     let border = match game.status {
         GameStatus::Check => Color::srgba(0.92, 0.52, 0.40, 0.45),
         GameStatus::Checkmate { .. } => Color::srgba(0.824, 0.675, 0.420, 0.50),
+        _ if ai.thinking && ai_turn => Color::srgba(0.824, 0.675, 0.420, 0.50),
         _ => glass_border(),
     };
     for mut color in &mut pills {
@@ -2488,6 +2707,137 @@ fn sync_scene_caption(
     }
 }
 
+fn sync_opponent_level(
+    settings: Res<GameSettings>,
+    mut opponent_buttons: Query<
+        (
+            &OpponentButton,
+            &Interaction,
+            &mut BackgroundColor,
+            &mut BorderColor,
+        ),
+        (
+            Without<LevelButton>,
+            Without<SceneTile>,
+            Without<SideButton>,
+            Without<CameraButton>,
+            Without<MotionSwitch>,
+            Without<MotionKnob>,
+        ),
+    >,
+    mut level_buttons: Query<
+        (
+            &LevelButton,
+            &Interaction,
+            &mut BackgroundColor,
+            &mut BorderColor,
+        ),
+        (
+            Without<OpponentButton>,
+            Without<SceneTile>,
+            Without<SideButton>,
+            Without<CameraButton>,
+            Without<MotionSwitch>,
+            Without<MotionKnob>,
+        ),
+    >,
+    mut opponent_labels: Query<
+        (&OpponentLabel, &mut TextColor),
+        (
+            Without<LevelLabel>,
+            Without<SceneLabel>,
+            Without<SideLabel>,
+            Without<CameraLabel>,
+        ),
+    >,
+    mut level_labels: Query<
+        (&LevelLabel, &mut TextColor),
+        (
+            Without<OpponentLabel>,
+            Without<SceneLabel>,
+            Without<SideLabel>,
+            Without<CameraLabel>,
+        ),
+    >,
+    mut opponent_caption: Query<&mut Text, (With<OpponentCaption>, Without<LevelCaption>)>,
+    mut level_caption: Query<&mut Text, (With<LevelCaption>, Without<OpponentCaption>)>,
+) {
+    let enabled = !settings.is_local();
+    for (button, interaction, mut background, mut border) in &mut opponent_buttons {
+        let active = button.0 == settings.opponent;
+        let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        background.0 = if active {
+            Color::srgba(0.824, 0.675, 0.420, 0.16)
+        } else if hover {
+            Color::srgba(0.96, 0.91, 0.82, 0.05)
+        } else {
+            Color::NONE
+        };
+        border.0 = if active {
+            Color::srgba(0.824, 0.675, 0.420, 0.52)
+        } else {
+            Color::NONE
+        };
+    }
+    for (label, mut color) in &mut opponent_labels {
+        color.0 = if label.0 == settings.opponent {
+            gold()
+        } else {
+            cream().with_alpha(0.70)
+        };
+    }
+    for (button, interaction, mut background, mut border) in &mut level_buttons {
+        let active = button.0 == settings.level;
+        let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        background.0 = if active {
+            Color::srgba(0.824, 0.675, 0.420, if enabled { 0.16 } else { 0.06 })
+        } else if hover && enabled {
+            Color::srgba(0.96, 0.91, 0.82, 0.05)
+        } else {
+            Color::NONE
+        };
+        border.0 = if active {
+            Color::srgba(0.824, 0.675, 0.420, if enabled { 0.52 } else { 0.16 })
+        } else {
+            Color::NONE
+        };
+    }
+    for (label, mut color) in &mut level_labels {
+        color.0 = if label.0 == settings.level {
+            if enabled {
+                gold()
+            } else {
+                gold().with_alpha(0.45)
+            }
+        } else if enabled {
+            cream().with_alpha(0.70)
+        } else {
+            cream().with_alpha(0.38)
+        };
+    }
+
+    let opponent_string = if settings.is_local() {
+        "Two humans, one board."
+    } else {
+        "Play against the atelier."
+    };
+    for mut text in &mut opponent_caption {
+        if text.0 != opponent_string {
+            text.0 = opponent_string.to_string();
+        }
+    }
+    let level_string = if enabled {
+        settings.level.blurb().to_string()
+    } else {
+        "The level waits until you play the atelier.".to_string()
+    };
+    for mut text in &mut level_caption {
+        if text.0 != level_string {
+            text.0 = level_string.clone();
+        }
+    }
+}
+
 fn sync_promotion(
     game: Res<Game>,
     mut layers: Query<&mut Visibility, With<PromotionLayer>>,
@@ -2520,6 +2870,7 @@ fn sync_promotion(
 fn sync_game_over(
     time: Res<Time>,
     game: Res<Game>,
+    settings: Res<GameSettings>,
     mut ui: ResMut<UiState>,
     mut layers: Query<&mut Visibility, With<GameOverLayer>>,
     mut titles: Query<&mut Text, (With<GameOverTitle>, Without<GameOverSubtitle>)>,
@@ -2543,11 +2894,20 @@ fn sync_game_over(
     if !show {
         return;
     }
-    let full_moves = (game.history.len() + 1) / 2;
+    let full_moves = ((game.history.len() + 1) / 2).max(1);
+    let move_word = if full_moves == 1 { "move" } else { "moves" };
     let (title, subtitle) = match game.status {
+        GameStatus::Checkmate { winner } if !settings.is_local() && winner == settings.side => (
+            "Victory",
+            format!("You win after {full_moves} {move_word}."),
+        ),
+        GameStatus::Checkmate { .. } if !settings.is_local() => (
+            "Checkmate",
+            format!("The atelier wins after {full_moves} {move_word}."),
+        ),
         GameStatus::Checkmate { winner } => (
             "Checkmate",
-            format!("{} wins after {} moves.", winner.name(), full_moves.max(1)),
+            format!("{} wins after {full_moves} {move_word}.", winner.name()),
         ),
         GameStatus::Draw(crate::chess::DrawReason::Stalemate) => (
             "Stalemate",

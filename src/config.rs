@@ -3,12 +3,13 @@
 use std::fs;
 use std::path::PathBuf;
 
+use atelier_engine::Level;
 use bevy::prelude::*;
 
 use crate::backdrop::Atmosphere;
 use crate::camera::CameraRig;
 use crate::chess::Color as ChessColor;
-use crate::game::GameSettings;
+use crate::game::{GameSettings, Opponent};
 
 #[derive(Resource, Default)]
 struct ConfigCache(String);
@@ -69,6 +70,20 @@ fn load_preferences(
             "motion" => {
                 atmosphere.motion = value.trim() != "0";
             }
+            "opponent" => {
+                settings.opponent = if value.trim() == "local" {
+                    Opponent::Local
+                } else {
+                    Opponent::Atelier
+                };
+            }
+            "level" => {
+                settings.level = match value.trim() {
+                    "studio" => Level::Studio,
+                    "master" => Level::Master,
+                    _ => Level::Club,
+                };
+            }
             "view" => {
                 camera.set_overhead(value.trim() == "overhead");
                 camera.pitch = camera.target_pitch;
@@ -86,7 +101,7 @@ fn persist_preferences(
     mut cache: ResMut<ConfigCache>,
 ) {
     let text = format!(
-        "scene={}\nside={}\nsound={}\nmotion={}\nview={}\n",
+        "scene={}\nside={}\nsound={}\nmotion={}\nview={}\nopponent={}\nlevel={}\n",
         atmosphere.scene,
         match settings.side {
             ChessColor::White => "white",
@@ -98,6 +113,16 @@ fn persist_preferences(
             "overhead"
         } else {
             "classic"
+        },
+        if settings.opponent == Opponent::Local {
+            "local"
+        } else {
+            "atelier"
+        },
+        match settings.level {
+            Level::Studio => "studio",
+            Level::Club => "club",
+            Level::Master => "master",
         },
     );
     if text == cache.0 {

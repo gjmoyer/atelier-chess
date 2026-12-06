@@ -1,6 +1,7 @@
 //! The playable atelier: selection, legal moves, animated turns, undo and all
-//! the small affordances that make a local game feel considered.
+//! the small affordances that make a match feel considered.
 
+use atelier_engine::Level;
 use bevy::pbr::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -12,10 +13,18 @@ use crate::chess::{Color as ChessColor, GameStatus, Kind, Move, Piece, Position,
 use crate::input::PointerState;
 use crate::pieces::{PieceAssets, PieceVisual, spawn_piece};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opponent {
+    Local,
+    Atelier,
+}
+
 #[derive(Resource)]
 pub struct GameSettings {
     pub side: ChessColor,
     pub sound: bool,
+    pub opponent: Opponent,
+    pub level: Level,
 }
 
 impl Default for GameSettings {
@@ -23,7 +32,23 @@ impl Default for GameSettings {
         Self {
             side: ChessColor::White,
             sound: true,
+            opponent: Opponent::Atelier,
+            level: Level::Club,
         }
+    }
+}
+
+impl GameSettings {
+    pub fn is_local(&self) -> bool {
+        self.opponent == Opponent::Local
+    }
+
+    pub fn is_human_turn(&self, turn: ChessColor) -> bool {
+        self.is_local() || turn == self.side
+    }
+
+    pub fn ai_color(&self) -> Option<ChessColor> {
+        (self.opponent == Opponent::Atelier).then_some(self.side.opposite())
     }
 }
 
@@ -101,6 +126,22 @@ impl Game {
                 .map(|kind| kind.value())
                 .sum::<i32>()
     }
+
+    pub fn human_move_index(&self, side: ChessColor) -> Option<usize> {
+        self.history.iter().rposition(|entry| entry.by == side)
+    }
+
+    pub fn undo_index(&self, settings: &GameSettings) -> Option<usize> {
+        if settings.is_local() {
+            self.history.len().checked_sub(1)
+        } else {
+            self.human_move_index(settings.side)
+        }
+    }
+
+    pub fn can_undo(&self, settings: &GameSettings) -> bool {
+        self.undo_index(settings).is_some()
+    }
 }
 
 fn index(color: ChessColor) -> usize {
@@ -115,6 +156,7 @@ pub struct GameRequests {
     pub new_game: bool,
     pub undo: bool,
     pub promotion: Option<Kind>,
+    pub external_move: Option<(Square, Square, Option<Kind>)>,
 }
 
 #[derive(Component)]
@@ -160,6 +202,11 @@ struct LastMoveMarker(u8);
 
 #[derive(Component)]
 struct CheckMarker;
+
+/// Present while a move or capture is being animated. The computer opponent
+/// waits for the board to settle before it starts thinking.
+#[derive(Component)]
+pub struct PieceAnimation;
 
 pub struct GamePlugin;
 
@@ -389,6 +436,7 @@ fn handle_board_pointer(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut game: ResMut<Game>,
+    settings: Res<GameSettings>,
     mut queue: ResMut<SfxQueue>,
     mut commands: Commands,
     piece_assets: Res<PieceAssets>,
@@ -401,7 +449,7 @@ fn handle_board_pointer(
     if !tweens.is_empty() || game.status.is_over() {
         return;
     }
-    if pointer.over_ui {
+    if pointer.over_ui || !settings.is_human_turn(game.position.turn) {
         return;
     }
     let Ok(window) = windows.single() else {
@@ -570,6 +618,7 @@ fn apply_move_with_animation(
                 kind: mv.promotion.unwrap_or(moving_piece.kind),
                 square: mv.to,
             },
+            PieceAnimation,
         ));
     }
     if let Some((rook_entity, rook_from, rook_to)) = rook_move {
@@ -587,15 +636,19 @@ fn apply_move_with_animation(
                 kind: Kind::Rook,
                 square: rook_to,
             },
+            PieceAnimation,
         ));
     }
     if let Some(entity) = captured_entity {
-        commands.entity(entity).insert(CaptureTween {
-            start: square_center(capture_square) + Vec3::Y * 0.002,
-            start_rotation: Quat::IDENTITY,
-            elapsed: 0.0,
-            duration: 0.28,
-        });
+        commands.entity(entity).insert((
+            CaptureTween {
+                start: square_center(capture_square) + Vec3::Y * 0.002,
+                start_rotation: Quat::IDENTITY,
+                elapsed: 0.0,
+                duration: 0.28,
+            },
+            PieceAnimation,
+        ));
     }
 
     if let Some(piece) = captured_piece {
@@ -649,6 +702,7 @@ fn process_requests(
     assets: Res<PieceAssets>,
     mut requests: ResMut<GameRequests>,
     mut game: ResMut<Game>,
+    settings: Res<GameSettings>,
     visuals: Query<(Entity, &PieceVisual)>,
     mut queue: ResMut<SfxQueue>,
 ) {
@@ -656,6 +710,7 @@ fn process_requests(
         requests.new_game = false;
         requests.undo = false;
         requests.promotion = None;
+        requests.external_move = None;
         for (entity, _) in &visuals {
             commands.entity(entity).despawn();
         }
@@ -665,19 +720,28 @@ fn process_requests(
     }
     if requests.undo {
         requests.undo = false;
-        if let Some(snapshot) = game.undo_stack.pop() {
-            for (entity, _) in &visuals {
-                commands.entity(entity).despawn();
-            }
-            game.position = snapshot.position;
-            game.last_move = snapshot.last_move;
-            game.history.truncate(snapshot.history_len);
-            game.captured = snapshot.captured;
+        requests.external_move = None;
+        if game.pending_promotion.take().is_some() {
             game.selected = None;
             game.legal_selected.clear();
-            game.pending_promotion = None;
-            game.status = game.position.status();
-            spawn_all_pieces(&mut commands, &assets, &game.position, true);
+            return;
+        }
+        if let Some(index) = game.undo_index(&settings) {
+            if let Some(snapshot) = game.undo_stack.get(index).cloned() {
+                for (entity, _) in &visuals {
+                    commands.entity(entity).despawn();
+                }
+                game.undo_stack.truncate(index);
+                game.position = snapshot.position;
+                game.last_move = snapshot.last_move;
+                game.history.truncate(snapshot.history_len);
+                game.captured = snapshot.captured;
+                game.selected = None;
+                game.legal_selected.clear();
+                game.pending_promotion = None;
+                game.status = game.position.status();
+                spawn_all_pieces(&mut commands, &assets, &game.position, true);
+            }
         }
         return;
     }
@@ -700,6 +764,24 @@ fn process_requests(
             }
         }
     }
+
+    if let Some((from, to, promotion)) = requests.external_move.take() {
+        if settings.is_local()
+            || game.status.is_over()
+            || settings.is_human_turn(game.position.turn)
+            || game.pending_promotion.is_some()
+        {
+            return;
+        }
+        if let Some(mv) = game
+            .position
+            .legal_moves()
+            .into_iter()
+            .find(|mv| mv.from == from && mv.to == to && mv.promotion == promotion)
+        {
+            apply_move_with_animation(&mut commands, &assets, &mut game, mv, &visuals, &mut queue);
+        }
+    }
 }
 
 fn animate_move_tweens(
@@ -720,13 +802,17 @@ fn animate_move_tweens(
             if let Some((color, kind, square)) = tween.promotion {
                 commands.entity(entity).despawn();
                 let promoted = spawn_piece(&mut commands, &assets, Piece::new(color, kind), square);
-                commands.entity(promoted).insert(SpawnPop {
-                    elapsed: 0.0,
-                    duration: 0.32,
-                    delay: 0.0,
-                });
+                commands.entity(promoted).insert((
+                    SpawnPop {
+                        elapsed: 0.0,
+                        duration: 0.32,
+                        delay: 0.0,
+                    },
+                    PieceAnimation,
+                ));
             } else {
                 commands.entity(entity).remove::<MoveTween>();
+                commands.entity(entity).remove::<PieceAnimation>();
             }
         }
     }
@@ -767,6 +853,7 @@ fn animate_spawn_pops(
         if t >= 1.0 {
             transform.scale = Vec3::ONE;
             commands.entity(entity).remove::<SpawnPop>();
+            commands.entity(entity).remove::<PieceAnimation>();
         }
     }
 }
@@ -844,5 +931,60 @@ fn sync_markers(
         if *visibility != target {
             *visibility = target;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn history(color: ChessColor, index: u8) -> HistoryEntry {
+        HistoryEntry {
+            mv: Move::normal(Square::new(4, index), Square::new(4, index + 1)),
+            san: String::new(),
+            by: color,
+        }
+    }
+
+    fn atelier(side: ChessColor) -> GameSettings {
+        GameSettings {
+            side,
+            opponent: Opponent::Atelier,
+            ..default()
+        }
+    }
+
+    #[test]
+    fn local_undo_takes_back_one_ply() {
+        let mut game = Game::new();
+        game.history.push(history(ChessColor::White, 1));
+        game.history.push(history(ChessColor::Black, 6));
+        let settings = GameSettings {
+            opponent: Opponent::Local,
+            ..default()
+        };
+        assert_eq!(game.undo_index(&settings), Some(1));
+    }
+
+    #[test]
+    fn atelier_undo_reverts_to_before_the_human_reply() {
+        let mut game = Game::new();
+        let settings = atelier(ChessColor::White);
+        game.history.push(history(ChessColor::White, 1));
+        game.history.push(history(ChessColor::Black, 6));
+        game.history.push(history(ChessColor::White, 1));
+        game.history.push(history(ChessColor::Black, 6));
+        assert_eq!(game.undo_index(&settings), Some(2));
+
+        let as_black = atelier(ChessColor::Black);
+        assert_eq!(game.undo_index(&as_black), Some(3));
+    }
+
+    #[test]
+    fn atelier_undo_waits_for_a_human_move() {
+        let mut game = Game::new();
+        game.history.push(history(ChessColor::White, 1));
+        assert_eq!(game.undo_index(&atelier(ChessColor::Black)), None);
+        assert!(!game.can_undo(&atelier(ChessColor::Black)));
     }
 }
