@@ -206,6 +206,7 @@ pub enum DrawReason {
     Stalemate,
     InsufficientMaterial,
     FiftyMoves,
+    ThreefoldRepetition,
 }
 
 impl DrawReason {
@@ -214,6 +215,7 @@ impl DrawReason {
             Self::Stalemate => "Stalemate",
             Self::InsufficientMaterial => "Insufficient material",
             Self::FiftyMoves => "Fifty-move rule",
+            Self::ThreefoldRepetition => "Threefold repetition",
         }
     }
 }
@@ -357,14 +359,79 @@ impl Position {
         };
         let halfmove_clock = fields.get(4).and_then(|v| v.parse().ok()).unwrap_or(0);
         let fullmove_number = fields.get(5).and_then(|v| v.parse().ok()).unwrap_or(1);
-        Ok(Self {
+        let position = Self {
             board,
             turn,
             castling,
             en_passant,
             halfmove_clock,
             fullmove_number,
-        })
+        };
+        position.validate_fen()?;
+        Ok(position)
+    }
+
+    fn validate_fen(&self) -> Result<(), String> {
+        let mut kings = [0u8; 2];
+        for square in (0u8..64).map(Square) {
+            let Some(piece) = self.piece_at(square) else {
+                continue;
+            };
+            if piece.kind == Kind::King {
+                kings[if piece.color == Color::White { 0 } else { 1 }] += 1;
+            }
+            if piece.kind == Kind::Pawn && (square.rank() == 0 || square.rank() == 7) {
+                return Err("pawn on the first or eighth rank".into());
+            }
+        }
+        if kings != [1, 1] {
+            return Err("each side must have exactly one king".into());
+        }
+
+        let home = |color: Color, file: u8, kind: Kind| {
+            let rank = if color == Color::White { 0 } else { 7 };
+            Some(Piece::new(color, kind)) == self.piece_at(Square::new(file, rank))
+        };
+        if self.castling & CASTLE_WHITE_KING != 0
+            && !(home(Color::White, 4, Kind::King) && home(Color::White, 7, Kind::Rook))
+        {
+            return Err("white kingside castling right needs Ke1 and Rh1".into());
+        }
+        if self.castling & CASTLE_WHITE_QUEEN != 0
+            && !(home(Color::White, 4, Kind::King) && home(Color::White, 0, Kind::Rook))
+        {
+            return Err("white queenside castling right needs Ke1 and Ra1".into());
+        }
+        if self.castling & CASTLE_BLACK_KING != 0
+            && !(home(Color::Black, 4, Kind::King) && home(Color::Black, 7, Kind::Rook))
+        {
+            return Err("black kingside castling right needs Ke8 and Rh8".into());
+        }
+        if self.castling & CASTLE_BLACK_QUEEN != 0
+            && !(home(Color::Black, 4, Kind::King) && home(Color::Black, 0, Kind::Rook))
+        {
+            return Err("black queenside castling right needs Ke8 and Ra8".into());
+        }
+
+        if let Some(ep) = self.en_passant {
+            let expected_rank = if self.turn == Color::White { 5 } else { 2 };
+            if ep.rank() != expected_rank {
+                return Err("en passant square is on the wrong rank".into());
+            }
+            if self.piece_at(ep).is_some() {
+                return Err("en passant target square is occupied".into());
+            }
+            let pawn_rank = if self.turn == Color::White { 4 } else { 3 };
+            let pawn = self.piece_at(Square::new(ep.file(), pawn_rank));
+            if pawn != Some(Piece::new(self.turn.opposite(), Kind::Pawn)) {
+                return Err("en passant square has no double-pushed pawn".into());
+            }
+        }
+
+        if self.is_in_check(self.turn.opposite()) {
+            return Err("the side that just moved is in check".into());
+        }
+        Ok(())
     }
 
     #[allow(dead_code)]
@@ -1119,8 +1186,26 @@ mod tests {
     }
 
     #[test]
+    fn invalid_fens_are_rejected() {
+        for fen in [
+            "8/8/8/8/8/8/8/8 w - - 0 1",
+            "4k3/8/8/8/8/8/8/3KK3 w - - 0 1",
+            "4P2k/8/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/8/8/4K3 w - e3 0 1",
+            "4k3/8/8/8/8/8/8/4K3 w KQ - 0 1",
+            "4k2R/8/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/8/8/4K3 w - d6 0 1",
+        ] {
+            assert!(
+                Position::from_fen(fen).is_err(),
+                "accepted invalid FEN {fen}"
+            );
+        }
+    }
+
+    #[test]
     fn fifty_move_rule() {
-        let position = Position::from_fen("7k/8/8/8/8/8/8/K6R w - - 100 80").unwrap();
+        let position = Position::from_fen("7k/8/8/8/8/8/8/K5R1 w - - 100 80").unwrap();
         assert_eq!(position.status(), GameStatus::Draw(DrawReason::FiftyMoves));
     }
 }

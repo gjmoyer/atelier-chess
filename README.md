@@ -15,7 +15,8 @@ computer opponent and configurable skill levels.
 ## What is in this stage
 
 - A fully playable chess rules engine — castling, en passant, promotion,
-  check, checkmate, stalemate, the fifty-move rule and insufficient material.
+  check, checkmate, stalemate, the fifty-move rule, threefold repetition and
+  insufficient material.
 - **The Atelier opponent:** an original MIT-licensed engine, written for this app.
   It uses bitboards, alpha-beta/PVS search with a transposition table, quiescence,
   Zobrist hashing and a hand-tuned evaluation. No GPL chess engine is involved.
@@ -39,12 +40,15 @@ computer opponent and configurable skill levels.
 - A **captured-piece reliquary** that glides in beside the board when the first piece
   falls: both sides' trophies, a material-advantage badge and a soft arrival glow.
   Each tray has room for all fifteen capturable pieces and expands as they arrive.
+  On compact windows the reliquary steps aside and the player rows keep a compact
+  capture summary.
 - Synthesized wooden move, capture, check and finish sounds.
 - Mipmapped DDS wood textures and anisotropic filtering for clean grain at every angle.
 
 White always moves first. Choosing a side changes which side of the board you sit on.
 In a local match the other colour is a second human; against the Atelier it is the
-computer.
+computer. In an Atelier match, changing sides or switching opponents starts a new
+match rather than handing a live position to a different player.
 
 ![Overhead camera](screenshots/overhead.png)
 *The overhead view keeps the board and both players in sight.*
@@ -117,7 +121,8 @@ instantly, and the board always settles before the Atelier begins to think.
   dependencies. It owns legality, SAN, status and the animation snapshots.
 - **Engine:** `engine/src/lib.rs` is a separate MIT crate with no dependencies. It
   parses FEN, generates moves on a bitboard position, searches with PVS and quiescence,
-  and returns UCI. Its perft, hash, mate and cancellation tests live beside it.
+  tracks repetition keys along the search path, and returns UCI. Its perft, hash,
+  mate, draw and cancellation tests live beside it.
 - **Threading:** `src/ai.rs` owns the worker thread, minimum thinking time, stale-search
   checks, cancellation and the HUD's thinking state.
 - **Camera:** a damped spherical orbit with a classic and overhead framing. The
@@ -165,10 +170,11 @@ cargo test --workspace
 ```
 
 The suite includes start-position and Kiwipete perft checks, castling-through-check,
-en passant, promotion, stalemate, back-rank mate and SAN generation in the app rules,
-plus engine perft, incremental-hash consistency, tactical mates, cancellation and a
-round-trip test that feeds real engine moves back through the app's legality checks.
-Undo semantics for local and Atelier matches are covered as well.
+en passant, promotion, stalemate, back-rank mate, SAN generation and threefold
+repetition in the app rules, plus engine perft, incremental-hash consistency, exact
+root sampling for the lower levels, quiescence checkmates and draws, tactical mates,
+cancellation and a round-trip test that feeds real engine moves back through the app's
+legality checks. Undo semantics for local and Atelier matches are covered as well.
 
 For development, hidden QA modes can render reference captures without a screenshot
 tool:
@@ -178,7 +184,8 @@ ATELIER_CAPTURE=1 cargo run     # the full app storyboard
 ATELIER_SCENES=1 cargo run      # the six full-frame atmospheres for thumbnails
 ```
 
-Their output lands in `captures/` and is ignored by git. Run the app normally to play.
+Their output lands in `captures/` and is ignored by git. QA modes use the default
+preferences and never read or overwrite your saved settings. Run the app normally to play.
 
 ## Art and licences
 

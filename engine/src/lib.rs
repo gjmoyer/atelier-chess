@@ -149,14 +149,14 @@ impl Move {
 }
 
 struct MoveList {
-    moves: [Move; 256],
+    moves: [Move; 512],
     len: u16,
 }
 
 impl MoveList {
     fn new() -> Self {
         Self {
-            moves: [Move::new(0, 0); 256],
+            moves: [Move::new(0, 0); 512],
             len: 0,
         }
     }
@@ -166,6 +166,10 @@ impl MoveList {
             self.moves[self.len as usize] = mv;
             self.len += 1;
         }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
     fn len(&self) -> usize {
@@ -183,6 +187,35 @@ const CASTLE_BLACK_KING: u8 = 4;
 const CASTLE_BLACK_QUEEN: u8 = 8;
 
 const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+/// Hard safety cap for extension-heavy lines and quiescence.
+const MAX_PLY: usize = 128;
+const TT_HALFMOVE_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
+const TT_MATE_BAND: i32 = 1_000;
+
+fn tt_key(position: &Position) -> u64 {
+    position.hash ^ (position.halfmove as u64).wrapping_mul(TT_HALFMOVE_MIX)
+}
+
+fn tt_normalize(score: i32, ply: usize) -> i32 {
+    if score > MATE_SCORE - TT_MATE_BAND {
+        score + ply as i32
+    } else if score < -MATE_SCORE + TT_MATE_BAND {
+        score - ply as i32
+    } else {
+        score
+    }
+}
+
+fn tt_denormalize(score: i32, ply: usize) -> i32 {
+    if score > MATE_SCORE - TT_MATE_BAND {
+        score - ply as i32
+    } else if score < -MATE_SCORE + TT_MATE_BAND {
+        score + ply as i32
+    } else {
+        score
+    }
+}
 
 // ------------------------------------------------------------------- tables
 
@@ -496,7 +529,80 @@ impl Position {
         if position.turn == Color::Black {
             position.hash ^= ZOBRIST.turn;
         }
+        position.validate_fen()?;
         Ok(position)
+    }
+
+    fn validate_fen(&self) -> Result<(), String> {
+        if self.pieces[0][PieceKind::King.index()].count_ones() != 1
+            || self.pieces[1][PieceKind::King.index()].count_ones() != 1
+        {
+            return Err("each side must have exactly one king".into());
+        }
+
+        for square in 0..64u8 {
+            let Some(piece) = self.piece_at(square) else {
+                continue;
+            };
+            if piece.kind == PieceKind::Pawn && (square < 8 || square >= 56) {
+                return Err("pawn on the first or eighth rank".into());
+            }
+        }
+
+        let home = |color: Color, file: u8, kind: PieceKind| {
+            let rank = if color == Color::White { 0 } else { 7 };
+            self.piece_at(rank * 8 + file) == Some(Piece { color, kind })
+        };
+        if self.castling & CASTLE_WHITE_KING != 0
+            && !(home(Color::White, 4, PieceKind::King) && home(Color::White, 7, PieceKind::Rook))
+        {
+            return Err("white kingside castling right needs Ke1 and Rh1".into());
+        }
+        if self.castling & CASTLE_WHITE_QUEEN != 0
+            && !(home(Color::White, 4, PieceKind::King) && home(Color::White, 0, PieceKind::Rook))
+        {
+            return Err("white queenside castling right needs Ke1 and Ra1".into());
+        }
+        if self.castling & CASTLE_BLACK_KING != 0
+            && !(home(Color::Black, 4, PieceKind::King) && home(Color::Black, 7, PieceKind::Rook))
+        {
+            return Err("black kingside castling right needs Ke8 and Rh8".into());
+        }
+        if self.castling & CASTLE_BLACK_QUEEN != 0
+            && !(home(Color::Black, 4, PieceKind::King) && home(Color::Black, 0, PieceKind::Rook))
+        {
+            return Err("black queenside castling right needs Ke8 and Ra8".into());
+        }
+
+        if let Some(ep) = self.ep {
+            let rank = ep / 8;
+            let expected_rank = if self.turn == Color::White { 5 } else { 2 };
+            if rank != expected_rank {
+                return Err("en passant square is on the wrong rank".into());
+            }
+            if self.piece_at(ep).is_some() {
+                return Err("en passant target square is occupied".into());
+            }
+            let pawn_square = if self.turn == Color::White {
+                ep.wrapping_sub(8)
+            } else {
+                ep.wrapping_add(8)
+            };
+            let pawn = self.piece_at(pawn_square);
+            if pawn
+                != Some(Piece {
+                    color: self.turn.opposite(),
+                    kind: PieceKind::Pawn,
+                })
+            {
+                return Err("en passant square has no double-pushed pawn".into());
+            }
+        }
+
+        if self.in_check(self.turn.opposite()) {
+            return Err("the side that just moved is in check".into());
+        }
+        Ok(())
     }
 
     fn put_piece(&mut self, square: u8, color: Color, kind: PieceKind) {
@@ -534,6 +640,101 @@ impl Position {
 
     pub fn is_in_check(&self) -> bool {
         self.in_check(self.turn)
+    }
+
+    pub fn insufficient_material(&self) -> bool {
+        let pawns =
+            self.pieces[0][PieceKind::Pawn.index()] | self.pieces[1][PieceKind::Pawn.index()];
+        let rooks =
+            self.pieces[0][PieceKind::Rook.index()] | self.pieces[1][PieceKind::Rook.index()];
+        let queens =
+            self.pieces[0][PieceKind::Queen.index()] | self.pieces[1][PieceKind::Queen.index()];
+        if pawns | rooks | queens != 0 {
+            return false;
+        }
+        let knights =
+            self.pieces[0][PieceKind::Knight.index()] | self.pieces[1][PieceKind::Knight.index()];
+        let bishops =
+            self.pieces[0][PieceKind::Bishop.index()] | self.pieces[1][PieceKind::Bishop.index()];
+        let minors = knights.count_ones() + bishops.count_ones();
+        match minors {
+            0 | 1 => true,
+            2 if knights == 0 => {
+                let first = bishops.trailing_zeros() as u8;
+                let rest = bishops & (bishops - 1);
+                let second = rest.trailing_zeros() as u8;
+                let light = |sq: u8| ((sq % 8) + (sq / 8)) % 2 == 1;
+                light(first) == light(second)
+            }
+            _ => false,
+        }
+    }
+
+    /// A canonical key for repetition detection. En passant is included only
+    /// when the side to move actually has a pawn able to capture.
+    pub fn repetition_key(&self) -> u64 {
+        const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+        const FNV_PRIME: u64 = 1099511628211;
+        let mut hash = FNV_OFFSET;
+        for &code in &self.mailbox {
+            hash ^= code as u64;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        hash ^= match self.turn {
+            Color::White => 0,
+            Color::Black => 1,
+        };
+        hash = hash.wrapping_mul(FNV_PRIME);
+        hash ^= self.castling as u64;
+        hash = hash.wrapping_mul(FNV_PRIME);
+        if self.has_en_passant_capture() {
+            hash ^= self.ep.unwrap_or(0) as u64 + 1;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        hash
+    }
+
+    fn has_en_passant_capture(&self) -> bool {
+        let Some(ep) = self.ep else {
+            return false;
+        };
+        let target_rank = ep / 8;
+        let (pawn_rank, color) = match self.turn {
+            Color::White => (4, Color::White),
+            Color::Black => (3, Color::Black),
+        };
+        if target_rank != if self.turn == Color::White { 5 } else { 2 } {
+            return false;
+        }
+        let file = ep % 8;
+        for df in [-1i8, 1] {
+            let file = file as i8 + df;
+            if !(0..8).contains(&file) {
+                continue;
+            }
+            let square = pawn_rank * 8 + file as u8;
+            if self.piece_at(square)
+                != Some(Piece {
+                    color,
+                    kind: PieceKind::Pawn,
+                })
+            {
+                continue;
+            }
+            // A pinned pawn cannot legally capture en passant, so it must not
+            // make two otherwise identical positions look different.
+            let mut copy = self.clone();
+            copy.make_move(Move {
+                from: square,
+                to: ep,
+                promotion: None,
+                flags: FLAG_EN_PASSANT,
+            });
+            if !copy.in_check(color) {
+                return true;
+            }
+        }
+        false
     }
 
     fn in_check(&self, color: Color) -> bool {
@@ -1187,12 +1388,12 @@ fn evaluate(position: &Position) -> i32 {
 
     let phase = phase.clamp(0, 24);
     let blended = (mg * phase + eg * (24 - phase)) / 24;
-    let tuned = blended + 8;
-    if position.turn == Color::White {
-        tuned
+    let white_score = if position.turn == Color::White {
+        blended
     } else {
-        -tuned
-    }
+        -blended
+    };
+    white_score + 8
 }
 
 // -------------------------------------------------------------------- search
@@ -1267,6 +1468,7 @@ struct Searcher {
     cancelled: Arc<AtomicBool>,
     quiescence: bool,
     rng: SplitMix64,
+    path: Vec<u64>,
 }
 
 pub struct SearchResult {
@@ -1280,10 +1482,16 @@ pub struct SearchResult {
 struct ScoredMove {
     mv: Move,
     score: i32,
+    exact: bool,
 }
 
 impl Searcher {
-    fn new(settings: SearchSettings, cancelled: Arc<AtomicBool>, seed: u64) -> Self {
+    fn new(
+        settings: SearchSettings,
+        cancelled: Arc<AtomicBool>,
+        seed: u64,
+        path: Vec<u64>,
+    ) -> Self {
         Self {
             tt: TranspositionTable::new(),
             killers: [[None; 2]; 64],
@@ -1294,6 +1502,7 @@ impl Searcher {
             cancelled,
             quiescence: settings.quiescence,
             rng: SplitMix64(seed),
+            path,
         }
     }
 
@@ -1372,6 +1581,32 @@ impl Searcher {
         *entry = entry.saturating_add(1);
     }
 
+    fn make(&mut self, position: &mut Position, mv: Move) -> Undo {
+        let undo = position.make_move(mv);
+        self.path.push(position.repetition_key());
+        undo
+    }
+
+    fn unmake(&mut self, position: &mut Position, mv: Move, undo: Undo) {
+        self.path.pop();
+        position.unmake_move(mv, undo);
+    }
+
+    fn is_repetition(&self, position: &Position) -> bool {
+        if position.halfmove < 8 {
+            return false;
+        }
+        let Some(&key) = self.path.last() else {
+            return false;
+        };
+        let window = (position.halfmove as usize + 1).min(self.path.len());
+        self.path[self.path.len() - window..]
+            .iter()
+            .filter(|&&seen| seen == key)
+            .count()
+            >= 3
+    }
+
     fn quiescence(
         &mut self,
         position: &mut Position,
@@ -1382,9 +1617,47 @@ impl Searcher {
         if self.out_of_time() {
             return 0;
         }
+        if ply >= MAX_PLY {
+            return evaluate(position);
+        }
+
+        let in_check = position.is_in_check();
+        if self.is_repetition(position) {
+            if in_check && position.legal_moves().is_empty() {
+                return -MATE_SCORE + ply as i32;
+            }
+            return 0;
+        }
+        if in_check {
+            let mut moves = position.legal_moves();
+            if moves.is_empty() {
+                return -MATE_SCORE + ply as i32;
+            }
+            if position.halfmove >= 100 || position.insufficient_material() {
+                return 0;
+            }
+            self.order_moves(&mut moves, position, None, ply);
+            for &mv in moves.as_slice() {
+                let undo = self.make(position, mv);
+                let score = -self.quiescence(position, -beta, -alpha, ply + 1);
+                self.unmake(position, mv, undo);
+                if score >= beta {
+                    return score;
+                }
+                if score > alpha {
+                    alpha = score;
+                }
+            }
+            return alpha;
+        }
+
+        if position.halfmove >= 100 || position.insufficient_material() {
+            return 0;
+        }
+
         let stand_pat = evaluate(position);
         if stand_pat >= beta {
-            return beta;
+            return stand_pat;
         }
         if stand_pat > alpha {
             alpha = stand_pat;
@@ -1392,39 +1665,34 @@ impl Searcher {
         if !self.quiescence {
             return alpha;
         }
-        let in_check = position.is_in_check();
-        let mut moves = if in_check {
-            position.legal_moves()
-        } else {
-            let them = position.turn.opposite();
-            let opponent_pieces = position.colors[them.index()];
-            let ep = position.ep;
-            let mut pseudo = MoveList::new();
-            position.generate_pseudo(&mut pseudo);
-            let mut captures = MoveList::new();
-            for &mv in pseudo.as_slice() {
-                let is_capture = mv.flag(FLAG_EN_PASSANT)
-                    || opponent_pieces & (1u64 << mv.to) != 0
-                    || ep == Some(mv.to);
-                if is_capture || mv.promotion.is_some() {
-                    captures.push(mv);
-                }
+
+        let them = position.turn.opposite();
+        let opponent_pieces = position.colors[them.index()];
+        let ep = position.ep;
+        let mut pseudo = MoveList::new();
+        position.generate_pseudo(&mut pseudo);
+        let mut moves = MoveList::new();
+        for &mv in pseudo.as_slice() {
+            let is_capture = mv.flag(FLAG_EN_PASSANT)
+                || opponent_pieces & (1u64 << mv.to) != 0
+                || ep == Some(mv.to);
+            if is_capture || mv.promotion.is_some() {
+                moves.push(mv);
             }
-            captures
-        };
+        }
         self.order_moves(&mut moves, position, None, ply);
 
         for &mv in moves.as_slice() {
             let mover = position.turn;
-            let undo = position.make_move(mv);
+            let undo = self.make(position, mv);
             if position.in_check(mover) {
-                position.unmake_move(mv, undo);
+                self.unmake(position, mv, undo);
                 continue;
             }
             let score = -self.quiescence(position, -beta, -alpha, ply + 1);
-            position.unmake_move(mv, undo);
+            self.unmake(position, mv, undo);
             if score >= beta {
-                return beta;
+                return score;
             }
             if score > alpha {
                 alpha = score;
@@ -1444,10 +1712,29 @@ impl Searcher {
         if self.out_of_time() {
             return 0;
         }
-        let hash = position.hash;
+        if ply >= MAX_PLY {
+            return evaluate(position);
+        }
+
+        let in_check = position.is_in_check();
+        if self.is_repetition(position) {
+            if in_check && position.legal_moves().is_empty() {
+                return -MATE_SCORE + ply as i32;
+            }
+            return 0;
+        }
+        if position.halfmove >= 100 || position.insufficient_material() {
+            if in_check && position.legal_moves().is_empty() {
+                return -MATE_SCORE + ply as i32;
+            }
+            return 0;
+        }
+
+        let hash = tt_key(position);
         let tt = self.tt.probe(hash);
         let tt_move = tt.and_then(|entry| entry.best);
-        if let Some(entry) = tt {
+        if let Some(mut entry) = tt {
+            entry.score = tt_denormalize(entry.score, ply);
             if entry.depth as i32 >= depth {
                 match entry.boundary {
                     Bound::Exact => return entry.score,
@@ -1458,19 +1745,15 @@ impl Searcher {
             }
         }
 
-        let in_check = position.is_in_check();
         if in_check {
             depth += 1;
         }
         if depth <= 0 {
             return self.quiescence(position, alpha, beta, ply);
         }
-        if position.halfmove >= 100 {
-            return 0;
-        }
 
         let mut moves = position.legal_moves();
-        if moves.len() == 0 {
+        if moves.is_empty() {
             return if in_check {
                 -MATE_SCORE + ply as i32
             } else {
@@ -1480,10 +1763,11 @@ impl Searcher {
         self.order_moves(&mut moves, position, tt_move, ply);
 
         let original_alpha = alpha;
+        let mut best_score = -MATE_SCORE;
         let mut best_move = None;
         let mut legal_seen = 0;
         for &mv in moves.as_slice() {
-            let undo = position.make_move(mv);
+            let undo = self.make(position, mv);
             legal_seen += 1;
             let score = if legal_seen == 1 {
                 -self.negamax(position, depth - 1, -beta, -alpha, ply + 1)
@@ -1494,29 +1778,42 @@ impl Searcher {
                 }
                 score
             };
-            position.unmake_move(mv, undo);
+            self.unmake(position, mv, undo);
             if self.cancelled.load(Ordering::Relaxed) {
                 return 0;
             }
+            if score > best_score {
+                best_score = score;
+            }
             if score >= beta {
                 self.report_cutoff(mv, ply);
-                self.tt
-                    .store(hash, depth as u16, beta, Bound::Lower, Some(mv));
-                return beta;
+                self.tt.store(
+                    hash,
+                    depth as u16,
+                    tt_normalize(score, ply),
+                    Bound::Lower,
+                    Some(mv),
+                );
+                return score;
             }
             if score > alpha {
                 alpha = score;
                 best_move = Some(mv);
             }
         }
-        let boundary = if alpha > original_alpha {
+        let boundary = if best_score > original_alpha {
             Bound::Exact
         } else {
             Bound::Upper
         };
-        self.tt
-            .store(hash, depth as u16, alpha, boundary, best_move);
-        alpha
+        self.tt.store(
+            hash,
+            depth as u16,
+            tt_normalize(best_score, ply),
+            boundary,
+            best_move,
+        );
+        best_score
     }
 
     fn choose_root_move(
@@ -1560,29 +1857,27 @@ impl Searcher {
         let mut best_move = None;
         let mut best_score = 0;
         let mut completed_depth = 0;
-        let mut previous_scores: Vec<(Move, i32)> = Vec::new();
 
         for depth in 1..=settings.max_depth {
             if self.cancelled.load(Ordering::Relaxed) {
                 break;
             }
             let mut moves = position.legal_moves();
-            if moves.len() == 0 {
+            if moves.is_empty() {
                 break;
             }
-            let root_tt = self.tt.probe(position.hash).and_then(|entry| entry.best);
+            let root_tt = self.tt.probe(tt_key(position)).and_then(|entry| entry.best);
             self.order_moves(&mut moves, position, root_tt, 0);
             let mut scored = Vec::with_capacity(moves.len());
             let mut alpha = -MATE_SCORE;
             let beta = MATE_SCORE;
+            let mut exact_best = None;
             let mut aborted = false;
             for &mv in moves.as_slice() {
-                if let Some((_, score)) = previous_scores.iter().find(|(m, _)| *m == mv) {
-                    let _ = score;
-                }
-                let undo = position.make_move(mv);
+                let previous_alpha = alpha;
+                let undo = self.make(position, mv);
                 let score = -self.negamax(position, depth as i32 - 1, -beta, -alpha, 1);
-                position.unmake_move(mv, undo);
+                self.unmake(position, mv, undo);
                 if self.nodes >= self.node_limit
                     || self.cancelled.load(Ordering::Relaxed)
                     || Instant::now() >= self.deadline
@@ -1590,25 +1885,78 @@ impl Searcher {
                     aborted = true;
                     break;
                 }
-                scored.push(ScoredMove { mv, score });
+                scored.push(ScoredMove {
+                    mv,
+                    score,
+                    exact: score > previous_alpha,
+                });
                 if score > alpha {
                     alpha = score;
+                    exact_best = Some(mv);
                 }
             }
             if aborted {
                 break;
             }
-            if let Some(choice) = self.choose_root_move(&mut scored, settings) {
-                best_move = Some(choice);
-                if let Some(entry) = scored.iter().find(|entry| entry.mv == choice) {
-                    best_score = entry.score;
+
+            // Fail-soft alpha-beta returns upper bounds for moves that never
+            // raise alpha. For levels that sample near-best moves, re-search
+            // any possibly-close move with a full window so the margin is real.
+            let margin = settings.sample_margin.max(0);
+            if margin > 0 {
+                // `alpha` is the exact best score: only moves that raised the
+                // running root alpha were exact. Every non-exact score is an
+                // upper bound, so this threshold safely catches all possible
+                // candidates within the sampling margin.
+                let bound = alpha;
+                for entry in &mut scored {
+                    if entry.exact || entry.score + margin < bound {
+                        continue;
+                    }
+                    let undo = self.make(position, entry.mv);
+                    let exact =
+                        -self.negamax(position, depth as i32 - 1, -MATE_SCORE, MATE_SCORE, 1);
+                    self.unmake(position, entry.mv, undo);
+                    if self.nodes >= self.node_limit
+                        || self.cancelled.load(Ordering::Relaxed)
+                        || Instant::now() >= self.deadline
+                    {
+                        aborted = true;
+                        break;
+                    }
+                    entry.score = exact;
+                    entry.exact = true;
                 }
-                previous_scores = scored.iter().map(|entry| (entry.mv, entry.score)).collect();
-                completed_depth = depth;
-                let _ = best_score;
-                if best_score.abs() > MATE_SCORE - 100 {
-                    break;
+            }
+            if aborted {
+                break;
+            }
+            if scored.is_empty() {
+                break;
+            }
+            best_score = if margin > 0 {
+                scored
+                    .iter()
+                    .map(|entry| entry.score)
+                    .max()
+                    .unwrap_or(alpha)
+            } else {
+                alpha
+            };
+            if margin == 0 {
+                if let Some(choice) = exact_best {
+                    best_move = Some(choice);
+                    completed_depth = depth;
                 }
+            } else {
+                scored.sort_by(|a, b| b.score.cmp(&a.score));
+                if let Some(choice) = self.choose_root_move(&mut scored, settings) {
+                    best_move = Some(choice);
+                    completed_depth = depth;
+                }
+            }
+            if best_score.abs() > MATE_SCORE - 100 {
+                break;
             }
             if Instant::now() >= self.deadline {
                 break;
@@ -1621,6 +1969,17 @@ impl Searcher {
 // -------------------------------------------------------------------- API
 
 pub fn search(fen: &str, level: Level, cancelled: Arc<AtomicBool>) -> SearchResult {
+    search_with_history(fen, &[], level, cancelled)
+}
+
+/// Search with the game's prior repetition keys. `history` should end with the
+/// current position; if it does not, the current key is appended.
+pub fn search_with_history(
+    fen: &str,
+    history: &[u64],
+    level: Level,
+    cancelled: Arc<AtomicBool>,
+) -> SearchResult {
     let started = Instant::now();
     let mut position = match Position::from_fen(fen) {
         Ok(position) => position,
@@ -1639,7 +1998,12 @@ pub fn search(fen: &str, level: Level, cancelled: Arc<AtomicBool>) -> SearchResu
         ^ fen.bytes().fold(0u64, |hash, byte| {
             hash.wrapping_mul(1099511628211).wrapping_add(byte as u64)
         });
-    let mut searcher = Searcher::new(settings, cancelled, seed);
+    let root_key = position.repetition_key();
+    let mut path = history.to_vec();
+    if path.last() != Some(&root_key) {
+        path.push(root_key);
+    }
+    let mut searcher = Searcher::new(settings, cancelled, seed, path);
     let (best_move, score, depth) = searcher.root(&mut position, settings);
     SearchResult {
         best_move: best_move.map(Move::uci),
@@ -1648,6 +2012,11 @@ pub fn search(fen: &str, level: Level, cancelled: Arc<AtomicBool>) -> SearchResu
         nodes: searcher.nodes,
         elapsed_ms: started.elapsed().as_millis() as u64,
     }
+}
+
+/// Canonical repetition key for a FEN position.
+pub fn repetition_key(fen: &str) -> Result<u64, String> {
+    Position::from_fen(fen).map(|position| position.repetition_key())
 }
 
 #[cfg(test)]
@@ -1787,5 +2156,110 @@ mod tests {
             cancelled,
         );
         assert!(result.best_move.is_none());
+    }
+
+    #[test]
+    fn mate_in_one_is_not_sampled_away() {
+        let fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 0 1";
+        for level in [Level::Studio, Level::Club] {
+            for _ in 0..6 {
+                let result = search(fen, level, Arc::new(AtomicBool::new(false)));
+                let uci = result.best_move.expect("the engine finds a move");
+                let mut position = Position::from_fen(fen).unwrap();
+                let mv = position
+                    .legal_moves()
+                    .as_slice()
+                    .iter()
+                    .copied()
+                    .find(|mv| mv.uci() == uci)
+                    .expect("the engine move is legal");
+                position.make_move(mv);
+                assert!(
+                    position.is_in_check() && position.legal_moves().is_empty(),
+                    "{level:?} chose {uci}, which is not mate"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn quiescence_sees_checkmate_and_draws() {
+        let settings = Level::Club.settings();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut searcher = Searcher::new(settings, cancel, 7, Vec::new());
+
+        let mut mate =
+            Position::from_fen("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3")
+                .unwrap();
+        searcher.path = vec![mate.repetition_key()];
+        assert_eq!(
+            searcher.quiescence(&mut mate, -MATE_SCORE, MATE_SCORE, 0),
+            -MATE_SCORE
+        );
+
+        let mut fifty = Position::from_fen("7k/8/8/8/8/8/8/K5R1 w - - 100 80").unwrap();
+        searcher.path = vec![fifty.repetition_key()];
+        assert_eq!(
+            searcher.quiescence(&mut fifty, -MATE_SCORE, MATE_SCORE, 0),
+            0
+        );
+
+        let mut bare = Position::from_fen("7k/8/8/8/8/8/8/KB6 w - - 0 1").unwrap();
+        searcher.path = vec![bare.repetition_key()];
+        assert_eq!(
+            searcher.quiescence(&mut bare, -MATE_SCORE, MATE_SCORE, 0),
+            0
+        );
+    }
+
+    #[test]
+    fn finds_horizon_checkmate() {
+        let result = search(
+            "r1bq2rk/pp3pbp/2p1p1pQ/7P/3P4/2PB1N2/PP3PPR/2KR4 w - - 0 1",
+            Level::Club,
+            Arc::new(AtomicBool::new(false)),
+        );
+        assert_eq!(result.best_move.as_deref(), Some("h6h7"));
+        assert!(result.score > MATE_SCORE - 100);
+    }
+
+    #[test]
+    fn tempo_favors_the_side_to_move() {
+        let white = Position::from_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1").unwrap();
+        let black = Position::from_fen("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1").unwrap();
+        assert_eq!(evaluate(&white) + evaluate(&black), 16);
+    }
+
+    #[test]
+    fn repetition_key_canonicalizes_en_passant() {
+        let no_capture_ep =
+            Position::from_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1")
+                .unwrap();
+        let no_ep =
+            Position::from_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+                .unwrap();
+        assert_eq!(no_capture_ep.repetition_key(), no_ep.repetition_key());
+
+        let capture_ep = Position::from_fen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
+        let capture_no_ep = Position::from_fen("4k3/8/8/3pP3/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_ne!(capture_ep.repetition_key(), capture_no_ep.repetition_key());
+    }
+
+    #[test]
+    fn invalid_fens_are_rejected() {
+        for fen in [
+            "8/8/8/8/8/8/8/8 w - - 0 1",
+            "4k3/8/8/8/8/8/8/3KK3 w - - 0 1",
+            "4P2k/8/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/8/8/4K3 w - e3 0 1",
+            "4k3/8/8/8/8/8/8/4K3 w KQ - 0 1",
+            "4k2R/8/8/8/8/8/8/4K3 w - - 0 1",
+            "4k3/8/8/8/8/8/8/4K3 w - d6 0 1",
+        ] {
+            assert!(
+                Position::from_fen(fen).is_err(),
+                "accepted invalid FEN {fen}"
+            );
+        }
     }
 }

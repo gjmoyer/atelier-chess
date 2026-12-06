@@ -1,6 +1,8 @@
 //! The playable atelier: selection, legal moves, animated turns, undo and all
 //! the small affordances that make a match feel considered.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use atelier_engine::Level;
 use bevy::pbr::NotShadowCaster;
 use bevy::prelude::*;
@@ -9,7 +11,9 @@ use bevy::window::PrimaryWindow;
 use crate::audio::{Sfx, SfxQueue};
 use crate::board::{MARKER_Y, SQUARE_Y, square_at_world, square_center};
 use crate::camera::MainCamera;
-use crate::chess::{Color as ChessColor, GameStatus, Kind, Move, Piece, Position, Square};
+use crate::chess::{
+    Color as ChessColor, DrawReason, GameStatus, Kind, Move, Piece, Position, Square,
+};
 use crate::input::PointerState;
 use crate::pieces::{PieceAssets, PieceVisual, spawn_piece};
 
@@ -58,6 +62,7 @@ pub struct HistoryEntry {
     pub mv: Move,
     pub san: String,
     pub by: ChessColor,
+    pub by_human: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,8 +80,11 @@ struct Snapshot {
     captured: [Vec<Kind>; 2],
 }
 
+static GAME_REVISION: AtomicU64 = AtomicU64::new(0);
+
 #[derive(Resource)]
 pub struct Game {
+    pub revision: u64,
     pub position: Position,
     pub status: GameStatus,
     pub selected: Option<Square>,
@@ -86,6 +94,7 @@ pub struct Game {
     /// Indexed by the colour of the captured pieces.
     pub captured: [Vec<Kind>; 2],
     pub pending_promotion: Option<PendingPromotion>,
+    pub repetition_keys: Vec<u64>,
     undo_stack: Vec<Snapshot>,
 }
 
@@ -98,7 +107,10 @@ impl Default for Game {
 impl Game {
     pub fn new() -> Self {
         let position = Position::initial();
+        let repetition_key = atelier_engine::repetition_key(&position.to_fen())
+            .expect("the initial position is valid");
         Self {
+            revision: GAME_REVISION.fetch_add(1, Ordering::Relaxed),
             status: position.status(),
             position,
             selected: None,
@@ -107,6 +119,7 @@ impl Game {
             last_move: None,
             captured: [Vec::new(), Vec::new()],
             pending_promotion: None,
+            repetition_keys: vec![repetition_key],
             undo_stack: Vec::new(),
         }
     }
@@ -116,19 +129,42 @@ impl Game {
     }
 
     pub fn material_score(&self, color: ChessColor) -> i32 {
-        self.captured_of(color.opposite())
-            .iter()
-            .map(|kind| kind.value())
-            .sum::<i32>()
-            - self
-                .captured_of(color)
-                .iter()
-                .map(|kind| kind.value())
+        let value = |color: ChessColor| {
+            (0u8..64)
+                .filter_map(|raw| self.position.piece_at(Square::from_index(raw)))
+                .filter(|piece| piece.color == color)
+                .map(|piece| piece.kind.value())
                 .sum::<i32>()
+        };
+        value(color) - value(color.opposite())
     }
 
     pub fn human_move_index(&self, side: ChessColor) -> Option<usize> {
-        self.history.iter().rposition(|entry| entry.by == side)
+        self.history
+            .iter()
+            .rposition(|entry| entry.by == side && entry.by_human)
+    }
+
+    fn is_threefold_repetition(&self) -> bool {
+        let Some(&key) = self.repetition_keys.last() else {
+            return false;
+        };
+        self.repetition_keys
+            .iter()
+            .filter(|&&seen| seen == key)
+            .count()
+            >= 3
+    }
+
+    fn refresh_status(&mut self) {
+        let base = self.position.status();
+        self.status = match base {
+            GameStatus::Checkmate { .. } | GameStatus::Draw(_) => base,
+            _ if self.is_threefold_repetition() => {
+                GameStatus::Draw(DrawReason::ThreefoldRepetition)
+            }
+            _ => base,
+        };
     }
 
     pub fn undo_index(&self, settings: &GameSettings) -> Option<usize> {
@@ -440,7 +476,7 @@ fn handle_board_pointer(
     mut queue: ResMut<SfxQueue>,
     mut commands: Commands,
     piece_assets: Res<PieceAssets>,
-    visuals: Query<(Entity, &PieceVisual)>,
+    visuals: Query<(Entity, &PieceVisual, &Transform)>,
     tweens: Query<(), Or<(With<MoveTween>, With<CaptureTween>)>>,
 ) {
     if !pointer.click_released || game.pending_promotion.is_some() {
@@ -520,6 +556,7 @@ fn handle_board_pointer(
                 targets[0],
                 &visuals,
                 &mut queue,
+                true,
             );
             return;
         }
@@ -554,9 +591,13 @@ fn apply_move_with_animation(
     assets: &PieceAssets,
     game: &mut Game,
     mv: Move,
-    visuals: &Query<(Entity, &PieceVisual)>,
+    visuals: &Query<(Entity, &PieceVisual, &Transform)>,
     queue: &mut SfxQueue,
+    by_human: bool,
 ) {
+    let Some(next_position) = game.position.apply(mv) else {
+        return;
+    };
     let snapshot = Snapshot {
         position: game.position.clone(),
         last_move: game.last_move,
@@ -575,12 +616,15 @@ fn apply_move_with_animation(
 
     let moving_entity = visuals
         .iter()
-        .find(|(_, visual)| visual.square == mv.from)
-        .map(|(entity, _)| entity);
-    let captured_entity = visuals
-        .iter()
-        .find(|(entity, visual)| visual.square == capture_square && Some(*entity) != moving_entity)
-        .map(|(entity, _)| entity);
+        .find(|(_, visual, _)| visual.square == mv.from)
+        .map(|(entity, _, _)| entity);
+    let captured_visual = visuals.iter().find(|(entity, visual, _)| {
+        visual.square == capture_square && Some(*entity) != moving_entity
+    });
+    let captured_entity = captured_visual.map(|(entity, _, _)| entity);
+    let captured_rotation = captured_visual
+        .map(|(_, _, transform)| transform.rotation)
+        .unwrap_or(Quat::IDENTITY);
     let rook_move = if mv.castle {
         let (from_file, to_file) = if mv.to.file() == 6 {
             (7u8, 5u8)
@@ -591,8 +635,8 @@ fn apply_move_with_animation(
         let rook_to = Square::new(to_file, mv.from.rank());
         visuals
             .iter()
-            .find(|(_, visual)| visual.square == rook_from)
-            .map(|(entity, _)| (entity, rook_from, rook_to))
+            .find(|(_, visual, _)| visual.square == rook_from)
+            .map(|(entity, _, _)| (entity, rook_from, rook_to))
     } else {
         None
     };
@@ -600,6 +644,12 @@ fn apply_move_with_animation(
     let start = square_center(mv.from) + Vec3::Y * 0.002;
     let end = square_center(mv.to) + Vec3::Y * 0.002;
     if let Some(entity) = moving_entity {
+        if let Some((_, _, transform)) = visuals.iter().find(|(seen, _, _)| *seen == entity) {
+            let mut transform = *transform;
+            transform.scale = Vec3::ONE;
+            commands.entity(entity).insert(transform);
+        }
+        commands.entity(entity).remove::<SpawnPop>();
         commands.entity(entity).insert((
             MoveTween {
                 start,
@@ -622,6 +672,12 @@ fn apply_move_with_animation(
         ));
     }
     if let Some((rook_entity, rook_from, rook_to)) = rook_move {
+        if let Some((_, _, transform)) = visuals.iter().find(|(seen, _, _)| *seen == rook_entity) {
+            let mut transform = *transform;
+            transform.scale = Vec3::ONE;
+            commands.entity(rook_entity).insert(transform);
+        }
+        commands.entity(rook_entity).remove::<SpawnPop>();
         commands.entity(rook_entity).insert((
             MoveTween {
                 start: square_center(rook_from) + Vec3::Y * 0.002,
@@ -640,10 +696,16 @@ fn apply_move_with_animation(
         ));
     }
     if let Some(entity) = captured_entity {
+        if let Some((_, _, transform)) = visuals.iter().find(|(seen, _, _)| *seen == entity) {
+            let mut transform = *transform;
+            transform.scale = Vec3::ONE;
+            commands.entity(entity).insert(transform);
+        }
+        commands.entity(entity).remove::<SpawnPop>();
         commands.entity(entity).insert((
             CaptureTween {
                 start: square_center(capture_square) + Vec3::Y * 0.002,
-                start_rotation: Quat::IDENTITY,
+                start_rotation: captured_rotation,
                 elapsed: 0.0,
                 duration: 0.28,
             },
@@ -655,15 +717,18 @@ fn apply_move_with_animation(
         game.captured[index(piece.color)].push(piece.kind);
     }
 
-    if let Some(next) = game.position.apply(mv) {
-        game.position = next;
-    }
-    game.status = game.position.status();
+    game.position = next_position;
+    game.repetition_keys.push(
+        atelier_engine::repetition_key(&game.position.to_fen())
+            .expect("a legal position has a repetition key"),
+    );
+    game.refresh_status();
     game.last_move = Some(mv);
     game.history.push(HistoryEntry {
         mv,
         san,
         by: mover_color,
+        by_human,
     });
     game.undo_stack.push(snapshot);
     game.selected = None;
@@ -703,7 +768,7 @@ fn process_requests(
     mut requests: ResMut<GameRequests>,
     mut game: ResMut<Game>,
     settings: Res<GameSettings>,
-    visuals: Query<(Entity, &PieceVisual)>,
+    visuals: Query<(Entity, &PieceVisual, &Transform)>,
     mut queue: ResMut<SfxQueue>,
 ) {
     if requests.new_game {
@@ -711,7 +776,7 @@ fn process_requests(
         requests.undo = false;
         requests.promotion = None;
         requests.external_move = None;
-        for (entity, _) in &visuals {
+        for (entity, _, _) in &visuals {
             commands.entity(entity).despawn();
         }
         *game = Game::new();
@@ -728,7 +793,7 @@ fn process_requests(
         }
         if let Some(index) = game.undo_index(&settings) {
             if let Some(snapshot) = game.undo_stack.get(index).cloned() {
-                for (entity, _) in &visuals {
+                for (entity, _, _) in &visuals {
                     commands.entity(entity).despawn();
                 }
                 game.undo_stack.truncate(index);
@@ -739,7 +804,8 @@ fn process_requests(
                 game.selected = None;
                 game.legal_selected.clear();
                 game.pending_promotion = None;
-                game.status = game.position.status();
+                game.repetition_keys.truncate(snapshot.history_len + 1);
+                game.refresh_status();
                 spawn_all_pieces(&mut commands, &assets, &game.position, true);
             }
         }
@@ -758,6 +824,7 @@ fn process_requests(
                     mv,
                     &visuals,
                     &mut queue,
+                    true,
                 );
             } else {
                 game.pending_promotion = Some(pending);
@@ -779,7 +846,15 @@ fn process_requests(
             .into_iter()
             .find(|mv| mv.from == from && mv.to == to && mv.promotion == promotion)
         {
-            apply_move_with_animation(&mut commands, &assets, &mut game, mv, &visuals, &mut queue);
+            apply_move_with_animation(
+                &mut commands,
+                &assets,
+                &mut game,
+                mv,
+                &visuals,
+                &mut queue,
+                false,
+            );
         }
     }
 }
@@ -943,6 +1018,7 @@ mod tests {
             mv: Move::normal(Square::new(4, index), Square::new(4, index + 1)),
             san: String::new(),
             by: color,
+            by_human: true,
         }
     }
 
@@ -986,5 +1062,49 @@ mod tests {
         game.history.push(history(ChessColor::White, 1));
         assert_eq!(game.undo_index(&atelier(ChessColor::Black)), None);
         assert!(!game.can_undo(&atelier(ChessColor::Black)));
+    }
+
+    #[test]
+    fn threefold_repetition_is_a_draw() {
+        let mut game = Game::new();
+        for uci in [
+            "g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8",
+        ] {
+            let mv = game
+                .position
+                .legal_moves()
+                .into_iter()
+                .find(|mv| mv.uci() == uci)
+                .unwrap_or_else(|| panic!("missing {uci}"));
+            game.position = game.position.apply(mv).unwrap();
+            game.repetition_keys
+                .push(atelier_engine::repetition_key(&game.position.to_fen()).unwrap());
+            game.refresh_status();
+        }
+        assert_eq!(
+            game.status,
+            GameStatus::Draw(DrawReason::ThreefoldRepetition)
+        );
+    }
+
+    #[test]
+    fn material_score_reads_the_board_not_the_capture_list() {
+        let mut game = Game::new();
+        game.position = Position::from_fen("4k3/8/8/8/8/8/8/3QK3 w - - 0 1").unwrap();
+        assert_eq!(game.material_score(ChessColor::White), 9);
+        assert_eq!(game.material_score(ChessColor::Black), -9);
+    }
+
+    #[test]
+    fn undo_ignores_ai_moves_after_a_side_switch() {
+        let mut game = Game::new();
+        let mut white = history(ChessColor::White, 1);
+        white.by_human = true;
+        let mut black = history(ChessColor::Black, 6);
+        black.by_human = false;
+        game.history.push(white);
+        game.history.push(black);
+        assert_eq!(game.human_move_index(ChessColor::White), Some(0));
+        assert_eq!(game.human_move_index(ChessColor::Black), None);
     }
 }

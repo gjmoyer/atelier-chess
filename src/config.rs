@@ -35,6 +35,7 @@ fn load_preferences(
     mut atmosphere: ResMut<Atmosphere>,
     mut settings: ResMut<GameSettings>,
     mut camera: ResMut<CameraRig>,
+    mut cache: ResMut<ConfigCache>,
 ) {
     let Some(path) = config_path() else {
         return;
@@ -42,6 +43,7 @@ fn load_preferences(
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
+    cache.0 = text.clone();
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else {
             continue;
@@ -131,7 +133,8 @@ fn persist_preferences(
     let Some(path) = config_path() else {
         return;
     };
-    if fs::write(path, &text).is_ok() {
+    let temporary = path.with_extension("tmp");
+    if fs::write(&temporary, &text).is_ok() && fs::rename(&temporary, &path).is_ok() {
         cache.0 = text;
     }
 }

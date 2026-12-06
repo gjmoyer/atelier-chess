@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use atelier_engine::{Level, SearchResult, search};
+use atelier_engine::{Level, SearchResult, search_with_history};
 use bevy::prelude::*;
 
 use crate::chess::{Color as ChessColor, Kind, Square};
@@ -24,6 +24,7 @@ struct AiState {
     active_fen: String,
     active_level: Level,
     active_side: ChessColor,
+    active_revision: u64,
     receiver: Option<Mutex<Receiver<SearchResult>>>,
     cancel: Option<Arc<AtomicBool>>,
     pending: Option<SearchResult>,
@@ -39,6 +40,7 @@ impl Default for AiState {
             active_fen: String::new(),
             active_level: Level::Club,
             active_side: ChessColor::White,
+            active_revision: 0,
             receiver: None,
             cancel: None,
             pending: None,
@@ -87,6 +89,22 @@ fn fallback_move(game: &Game) -> Option<(Square, Square, Option<Kind>)> {
         .map(|mv| (mv.from, mv.to, mv.promotion))
 }
 
+fn choose_move(
+    game: &Game,
+    result: Option<SearchResult>,
+) -> Option<(Square, Square, Option<Kind>)> {
+    let engine_move = result
+        .and_then(|result| result.best_move)
+        .and_then(|best| parse_uci(best.as_str()))
+        .filter(|(from, to, promotion)| {
+            game.position
+                .legal_moves()
+                .into_iter()
+                .any(|mv| mv.from == *from && mv.to == *to && mv.promotion == *promotion)
+        });
+    engine_move.or_else(|| fallback_move(game))
+}
+
 fn parse_uci(uci: &str) -> Option<(Square, Square, Option<Kind>)> {
     let bytes = uci.as_bytes();
     if bytes.len() < 4 {
@@ -130,6 +148,7 @@ fn drive_ai(
             || game.position.to_fen() != state.active_fen
             || settings.level != state.active_level
             || settings.side != state.active_side
+            || game.revision != state.active_revision
             || controlling;
         if stale {
             state.stop();
@@ -171,12 +190,7 @@ fn drive_ai(
         }
 
         if timed_out || (state.pending.is_some() && elided >= state.minimum_think) {
-            let engine_move = state
-                .pending
-                .take()
-                .and_then(|result| result.best_move)
-                .and_then(|best| parse_uci(best.as_str()));
-            let chosen = engine_move.or_else(|| fallback_move(&game));
+            let chosen = choose_move(&game, state.pending.take());
             state.stop();
             status.thinking = false;
             if let Some(chosen) = chosen {
@@ -204,12 +218,13 @@ fn drive_ai(
     }
 
     let fen = game.position.to_fen();
+    let history = game.repetition_keys.clone();
     let level = settings.level;
     let (sender, receiver) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
     thread::spawn(move || {
-        let result = search(&fen, level, worker_cancel);
+        let result = search_with_history(&fen, &history, level, worker_cancel);
         let _ = sender.send(result);
     });
 
@@ -217,6 +232,7 @@ fn drive_ai(
     state.active_fen = game.position.to_fen();
     state.active_level = level;
     state.active_side = settings.side;
+    state.active_revision = game.revision;
     state.receiver = Some(Mutex::new(receiver));
     state.cancel = Some(cancel);
     state.pending = None;
@@ -231,6 +247,25 @@ mod tests {
     use super::*;
     use crate::chess::Position;
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn illegal_engine_moves_fall_back_to_a_legal_move() {
+        let game = Game::new();
+        let fake = SearchResult {
+            best_move: Some("e2e5".into()),
+            score: 0,
+            depth: 1,
+            nodes: 0,
+            elapsed_ms: 0,
+        };
+        let (from, to, promotion) = choose_move(&game, Some(fake)).expect("a fallback move exists");
+        assert!(
+            game.position
+                .legal_moves()
+                .into_iter()
+                .any(|mv| mv.from == from && mv.to == to && mv.promotion == promotion)
+        );
+    }
 
     #[test]
     fn atelier_worker_answers_a_human_move() {
@@ -286,7 +321,7 @@ mod tests {
     fn club_moves_round_trip_through_app_rules() {
         let mut position = Position::initial();
         for ply in 0..10 {
-            let result = search(
+            let result = atelier_engine::search(
                 &position.to_fen(),
                 Level::Club,
                 Arc::new(AtomicBool::new(false)),

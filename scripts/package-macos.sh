@@ -22,14 +22,13 @@ for size in 16 32 128 256 512; do
   double=$((size * 2))
   sips -z "$double" "$double" assets/icon.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
 done
-iconutil -c icns "$ICONSET" -o assets/AtelierChess.icns
-
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AtelierChess.icns"
+
 cp "target/release/$BIN_NAME" "$APP/Contents/MacOS/$BIN_NAME"
 cp -R assets "$APP/Contents/Resources/assets"
 cp -R licenses "$APP/Contents/Resources/licenses"
-cp assets/AtelierChess.icns "$APP/Contents/Resources/AtelierChess.icns"
 cp README.md "$APP/Contents/Resources/README.md"
 cp LICENSE "$APP/Contents/Resources/LICENSE"
 cp -R screenshots "$APP/Contents/Resources/screenshots"
@@ -58,7 +57,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 printf 'APPL????' > "$APP/Contents/PkgInfo"
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$APP" >/dev/null
 
 echo "Built $APP"
 du -sh "$APP"

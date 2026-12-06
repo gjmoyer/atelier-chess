@@ -249,6 +249,9 @@ struct SideButton(ChessColor);
 struct SideLabel(ChessColor);
 
 #[derive(Component)]
+struct SideCaption;
+
+#[derive(Component)]
 struct OpponentButton(Opponent);
 
 #[derive(Component)]
@@ -1510,7 +1513,7 @@ fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: Entity) {
 
     add_divider(commands, panel, false, 1.0, 0.11);
     add_section_label(commands, panel, &assets.sans_bold, "YOUR SIDE");
-    add_text(
+    let side_caption = add_text(
         commands,
         panel,
         &assets.sans,
@@ -1518,6 +1521,7 @@ fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         10.0,
         muted(),
     );
+    commands.entity(side_caption).insert(SideCaption);
     let side_row = add_segmented_row(commands, assets, panel);
     add_side_choice(
         commands,
@@ -2281,12 +2285,22 @@ fn handle_ui_actions(
                 queue.0.push(Sfx::Ui);
             }
             UiAction::SetSide(side) => {
+                let was_local = settings.is_local();
                 settings.side = side;
                 rig.set_side(side);
+                if !was_local && !game.history.is_empty() {
+                    // Ownership only changes between matches; never hand the
+                    // same position to a different side halfway through.
+                    requests.new_game = true;
+                }
                 queue.0.push(Sfx::Ui);
             }
             UiAction::SetOpponent(opponent) => {
+                let was_local = settings.is_local();
                 settings.opponent = opponent;
+                if was_local != settings.is_local() && !game.history.is_empty() {
+                    requests.new_game = true;
+                }
                 queue.0.push(Sfx::Ui);
             }
             UiAction::SetLevel(level) => {
@@ -2443,8 +2457,9 @@ fn sync_topbar(
 fn animate_capture_panel(
     time: Res<Time>,
     game: Res<Game>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     mut ui: ResMut<UiState>,
-    mut panels: Query<&mut Node, With<CapturePanel>>,
+    mut panels: Query<(&mut Node, &mut Visibility), With<CapturePanel>>,
 ) {
     let target = if game.captured_of(ChessColor::White).is_empty()
         && game.captured_of(ChessColor::Black).is_empty()
@@ -2460,7 +2475,16 @@ fn animate_capture_panel(
     }
     let eased = ui.capture_anim * ui.capture_anim * (3.0 - 2.0 * ui.capture_anim);
     let left = Val::Px(-280.0 + 324.0 * eased);
-    for mut node in &mut panels {
+    let compact = windows
+        .single()
+        .map(|window| window.width() < 1550.0 || window.height() < 980.0)
+        .unwrap_or(false);
+    for (mut node, mut visibility) in &mut panels {
+        *visibility = if compact {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
         if node.left != left {
             node.left = left;
         }
@@ -2697,7 +2721,7 @@ fn sync_players(
         };
     }
     for (chip, mut visibility) in &mut chips {
-        *visibility = if chip.0 == settings.side {
+        *visibility = if !settings.is_local() && chip.0 == settings.side {
             Visibility::Visible
         } else {
             Visibility::Hidden
@@ -3170,10 +3194,31 @@ fn sync_opponent_level(
             Without<CameraLabel>,
         ),
     >,
-    mut opponent_caption: Query<&mut Text, (With<OpponentCaption>, Without<LevelCaption>)>,
-    mut level_caption: Query<&mut Text, (With<LevelCaption>, Without<OpponentCaption>)>,
+    mut opponent_caption: Query<
+        &mut Text,
+        (
+            With<OpponentCaption>,
+            Without<LevelCaption>,
+            Without<SideCaption>,
+        ),
+    >,
+    mut level_caption: Query<
+        &mut Text,
+        (
+            With<LevelCaption>,
+            Without<OpponentCaption>,
+            Without<SideCaption>,
+        ),
+    >,
+    mut side_caption: Query<
+        &mut Text,
+        (
+            With<SideCaption>,
+            Without<OpponentCaption>,
+            Without<LevelCaption>,
+        ),
+    >,
 ) {
-    let enabled = !settings.is_local();
     for (button, interaction, mut background, mut border) in &mut opponent_buttons {
         let active = button.0 == settings.opponent;
         let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
@@ -3201,29 +3246,23 @@ fn sync_opponent_level(
         let active = button.0 == settings.level;
         let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
         background.0 = if active {
-            Color::srgba(0.824, 0.675, 0.420, if enabled { 0.16 } else { 0.06 })
-        } else if hover && enabled {
+            Color::srgba(0.824, 0.675, 0.420, 0.16)
+        } else if hover {
             Color::srgba(0.96, 0.91, 0.82, 0.05)
         } else {
             Color::NONE
         };
         border.0 = if active {
-            Color::srgba(0.824, 0.675, 0.420, if enabled { 0.52 } else { 0.16 })
+            Color::srgba(0.824, 0.675, 0.420, 0.52)
         } else {
             Color::NONE
         };
     }
     for (label, mut color) in &mut level_labels {
         color.0 = if label.0 == settings.level {
-            if enabled {
-                gold()
-            } else {
-                gold().with_alpha(0.45)
-            }
-        } else if enabled {
-            cream().with_alpha(0.70)
+            gold()
         } else {
-            cream().with_alpha(0.38)
+            cream().with_alpha(0.70)
         };
     }
 
@@ -3237,14 +3276,24 @@ fn sync_opponent_level(
             text.0 = opponent_string.to_string();
         }
     }
-    let level_string = if enabled {
-        settings.level.blurb().to_string()
-    } else {
+    let level_string = if settings.is_local() {
         "The level waits until you play the atelier.".to_string()
+    } else {
+        settings.level.blurb().to_string()
     };
     for mut text in &mut level_caption {
         if text.0 != level_string {
             text.0 = level_string.clone();
+        }
+    }
+    let side_string = if settings.is_local() {
+        "White opens every game. The board is shared; the side sets the view."
+    } else {
+        "White opens every game. Changing sides starts a new match."
+    };
+    for mut text in &mut side_caption {
+        if text.0 != side_string {
+            text.0 = side_string.to_string();
         }
     }
 }
