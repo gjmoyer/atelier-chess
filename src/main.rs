@@ -303,6 +303,29 @@ fn capture_storyboard(
             state.next_at = state.frame + 25;
             state.stage = 14;
         }
+        14 => {
+            set_scene(&mut atmosphere, 4);
+            set_camera(&mut rig, 0.445, 16.6);
+            ui.settings_open = false;
+            ui.gameover_dismissed = true;
+            ui.gameover_delay = 0.0;
+            game.status = crate::chess::GameStatus::Active;
+            state.next_at = state.frame + 65;
+            state.stage = 15;
+        }
+        15 => {
+            atmosphere.gust = 1.0;
+            state.next_at = state.frame + 10;
+            state.stage = 16;
+        }
+        16 => {
+            atmosphere.gust = 1.0;
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/08_pixel_sakura.png"));
+            state.next_at = state.frame + 25;
+            state.stage = 17;
+        }
         _ => {
             exit.write(AppExit::Success);
         }

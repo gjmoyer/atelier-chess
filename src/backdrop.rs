@@ -46,10 +46,10 @@ pub const SCENES: [SceneDef; 6] = [
         thumbnail: "scenes/moss.png",
     },
     SceneDef {
-        name: "Cherry Blossom",
-        short: "Sakura",
-        caption: "A sakura in bloom, petals on the wind",
-        thumbnail: "scenes/sakura.png",
+        name: "Pixel Sakura",
+        short: "Pixels",
+        caption: "A pixel garden, stirred by a click",
+        thumbnail: "scenes/pixel_sakura.png",
     },
     SceneDef {
         name: "Coastal Dusk",
@@ -70,6 +70,9 @@ pub struct Atmosphere {
     /// Eased 0..1 follow of `motion`, so pausing and resuming the sky never
     /// snaps. The shader also receives this as its motion amount.
     pub motion_blend: f32,
+    /// A decaying 0..1 impulse used by the pixel sakura to shake the canopy
+    /// and throw a little flurry of petals loose when the player clicks.
+    pub gust: f32,
 }
 
 impl Default for Atmosphere {
@@ -81,6 +84,7 @@ impl Default for Atmosphere {
             anim_time: 0.0,
             motion: true,
             motion_blend: 1.0,
+            gust: 0.0,
         }
     }
 }
@@ -124,6 +128,8 @@ pub struct BackdropSettings {
     pub vignette: f32,
     #[allow(dead_code)]
     pub parallax: f32,
+    #[allow(dead_code)]
+    pub gust: f32,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -152,7 +158,7 @@ impl Plugin for BackdropPlugin {
         })
         .init_resource::<Atmosphere>()
         .add_systems(Startup, setup_sky)
-        .add_systems(Update, paint_sky);
+        .add_systems(Update, (stir_blossoms, paint_sky));
     }
 }
 
@@ -183,6 +189,18 @@ fn setup_sky(
     ));
 }
 
+fn stir_blossoms(
+    pointer: Option<Res<crate::input::PointerState>>,
+    mut atmosphere: ResMut<Atmosphere>,
+) {
+    let Some(pointer) = pointer else {
+        return;
+    };
+    if pointer.click_released && atmosphere.motion {
+        atmosphere.gust = 1.0;
+    }
+}
+
 fn paint_sky(
     time: Res<Time>,
     mut atmosphere: ResMut<Atmosphere>,
@@ -198,6 +216,7 @@ fn paint_sky(
         atmosphere.motion_blend = target;
     }
     atmosphere.anim_time += dt * atmosphere.motion_blend;
+    atmosphere.gust = (atmosphere.gust - dt * 0.35).max(0.0);
     atmosphere.transition = (atmosphere.transition - dt / 1.15).max(0.0);
 
     let aspect = windows
@@ -215,6 +234,7 @@ fn paint_sky(
             motion: atmosphere.motion_blend,
             vignette: 0.38,
             parallax: 0.0,
+            gust: atmosphere.gust * atmosphere.motion_blend,
         };
     }
 }

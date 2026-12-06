@@ -170,6 +170,9 @@ struct TurnDot;
 struct TurnPill;
 
 #[derive(Component)]
+struct AmbientHint;
+
+#[derive(Component)]
 struct PlayerRow(ChessColor);
 
 #[derive(Component)]
@@ -345,6 +348,7 @@ impl Plugin for UiPlugin {
                     sync_capture_meta,
                     sync_capture_grid,
                     sync_turn,
+                    sync_ambient_hint,
                     sync_move_list,
                     sync_settings,
                     sync_opponent_level,
@@ -1528,7 +1532,7 @@ fn spawn_turn_pill(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         cream(),
     );
     commands.entity(label).insert(TurnLabel);
-    add_text(
+    let hint = add_text(
         commands,
         column,
         &assets.sans,
@@ -1536,6 +1540,7 @@ fn spawn_turn_pill(commands: &mut Commands, assets: &UiAssets, root: Entity) {
         9.5,
         Color::srgba(0.96, 0.92, 0.84, 0.52),
     );
+    commands.entity(hint).insert(AmbientHint);
 }
 
 // ------------------------------------------------------------------ settings
@@ -3018,6 +3023,19 @@ fn sync_record(
     for mut text in &mut total {
         if text.0 != string {
             text.0 = string.clone();
+        }
+    }
+}
+
+fn sync_ambient_hint(atmosphere: Res<Atmosphere>, mut hints: Query<&mut Text, With<AmbientHint>>) {
+    let string = if atmosphere.scene == 4 && atmosphere.motion {
+        "DRAG TO ORBIT   ·   CLICK TO STIR THE BLOSSOMS   ·   SCROLL TO ZOOM"
+    } else {
+        "DRAG TO ORBIT   ·   SCROLL TO ZOOM"
+    };
+    for mut text in &mut hints {
+        if text.0 != string {
+            text.0 = string.to_string();
         }
     }
 }

@@ -30,8 +30,8 @@ computer opponent and configurable skill levels.
 - Camera views that sweep between the classic eye-level composition and a full overhead
   board view. Drag to orbit, scroll to zoom, or press `V`.
 - Six procedural atmospheres, painted live in WGSL and subtly animated:
-  **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Cherry Blossom**
-  — a sakura in full bloom with petals drifting through the frame — and
+  **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Pixel Sakura**
+  — a chunky pixel garden that shakes its petals loose when you click — and
   **Coastal Dusk**.
 - A design studio for changing scene, side, opponent, skill, camera style, ambient
   motion and sound. Preferences persist between launches.
