@@ -1,6 +1,7 @@
 //! HUD panels: brand and top bar, player rows, the captured-piece
 //! reliquary, the match-record ledger and the move ledger.
 
+use bevy::picking::Pickable;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
@@ -841,6 +842,10 @@ pub(super) fn spawn_turn_pill(commands: &mut Commands, assets: &UiAssets, root: 
             ..default()
         },
     );
+    // The column is a full-width transparent strip; without this it sits
+    // on top of the move-ledger buttons in the picking stack and swallows
+    // their presses (the old focus system passed through it).
+    commands.entity(column).insert(Pickable::IGNORE);
     let pill = commands
         .spawn((
             Hovered::default(),

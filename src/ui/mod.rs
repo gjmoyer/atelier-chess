@@ -1157,6 +1157,33 @@ mod tests {
     }
 
     #[test]
+    fn turn_pill_column_is_picking_transparent() {
+        // The full-width column behind the turn pill is spawned after the
+        // move panel; if it blocks picking, it swallows presses aimed at
+        // the Undo/New Game buttons beneath it.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::asset::AssetPlugin::default())
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<bevy::image::Image>()
+            .add_systems(Startup, setup_ui);
+        app.update();
+
+        let pill = app
+            .world_mut()
+            .query_filtered::<Entity, With<TurnPill>>()
+            .single(app.world())
+            .expect("exactly one turn pill");
+        let column = app.world().get::<ChildOf>(pill).map(|c| c.parent());
+        let pickable = column.and_then(|c| app.world().get::<bevy::picking::Pickable>(c));
+        let pickable = pickable.expect("turn pill column must carry Pickable");
+        assert!(
+            !pickable.should_block_lower && !pickable.is_hoverable,
+            "turn pill column must be Pickable::IGNORE so it cannot cover the ledger buttons"
+        );
+    }
+
+    #[test]
     fn switching_opponent_mode_mid_game_starts_a_new_game() {
         assert!(opponent_change_starts_new_game(false, true, false));
         assert!(opponent_change_starts_new_game(true, false, false));
