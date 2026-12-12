@@ -11,7 +11,7 @@ members = [".", "engine"]
 resolver = "2"
 
 [dependencies]
-bevy = { version = "0.16.1", default-features = true, features = ["wav", "dds"] }
+bevy = { version = "0.20.1", default-features = true, features = ["wav", "dds"] }
 atelier-engine = { path = "engine" }
 
 [profile.dev]
