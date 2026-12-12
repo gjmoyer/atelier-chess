@@ -354,7 +354,7 @@ impl Plugin for UiPlugin {
             .add_systems(Startup, setup_ui)
             // Registered outside the chain below: the chained tuple is at
             // Bevy's 20-system arity limit.
-            .add_systems(Update, ensure_hover_components.before(handle_ui_actions))
+            .add_systems(Update, ensure_pointer_state.before(handle_ui_actions))
             .add_systems(
                 Update,
                 (
@@ -841,16 +841,34 @@ fn handle_ui_actions(
     }
 }
 
-/// The picking backend only maintains `Hovered` on entities that have the
-/// component, so make sure every UI node gets one (the read-side needs are
-/// hover tints and `over_ui` detection in `input.rs`).
-fn ensure_hover_components(
+/// Pointer-state housekeeping for UI nodes:
+///
+/// - The picking backend only maintains `Hovered` on entities that have
+///   the component, so make sure every UI node gets one (the read-side
+///   needs are hover tints and `over_ui` detection in `input.rs`).
+/// - Clear any stuck `Pressed` once the mouse button is up. The button
+///   widget only removes `Pressed` when the release lands on the button
+///   itself; a press that opens an overlay over the button (Settings) or
+///   dismisses the layer the button lives in (promotion, game-over) never
+///   delivers that release, leaving the button painted pressed forever
+///   — and unable to fire again, since re-pressing is a no-op while
+///   `Pressed` is present. The old focus system reset this globally on
+///   release; this restores that guarantee. (Mouse-centric, like the
+///   rest of `input.rs`.)
+fn ensure_pointer_state(
     mut commands: Commands,
+    mouse: Res<ButtonInput<MouseButton>>,
     nodes: Query<(Entity, Option<&Hovered>), With<Node>>,
+    pressed_buttons: Query<Entity, With<Pressed>>,
 ) {
     for (entity, hovered) in &nodes {
         if hovered.is_none() {
             commands.entity(entity).insert(Hovered::default());
+        }
+    }
+    if !mouse.pressed(MouseButton::Left) {
+        for entity in &pressed_buttons {
+            commands.entity(entity).remove::<Pressed>();
         }
     }
 }
@@ -915,12 +933,29 @@ mod tests {
     fn hover_component_is_inserted_on_ui_nodes() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .add_systems(Update, ensure_hover_components);
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_systems(Update, ensure_pointer_state);
         let entity = app.world_mut().spawn(Node::default()).id();
         app.update();
         assert!(
             app.world().get::<Hovered>(entity).is_some(),
             "UI nodes must carry Hovered or the picking backend never updates it"
+        );
+    }
+
+    #[test]
+    fn stuck_pressed_is_cleared_when_the_mouse_is_up() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_systems(Update, ensure_pointer_state);
+        // As after pressing Settings: the panel opened over the button, so
+        // the release never reached it and Pressed was never removed.
+        let entity = app.world_mut().spawn((Button, Pressed)).id();
+        app.update();
+        assert!(
+            app.world().get::<Pressed>(entity).is_none(),
+            "stuck Pressed must clear once the mouse button is up"
         );
     }
 

@@ -844,6 +844,7 @@ pub(super) fn spawn_turn_pill(commands: &mut Commands, assets: &UiAssets, root: 
     let pill = commands
         .spawn((
             Hovered::default(),
+            FocusPolicy::Block,
             TurnPill,
             Node {
                 height: Val::Px(39.0),

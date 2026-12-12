@@ -4,7 +4,8 @@
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::Pressed;
+use bevy::ui::{FocusPolicy, Pressed};
+use bevy::ui_widgets::Button;
 use bevy::window::PrimaryWindow;
 
 #[derive(Resource, Default)]
@@ -28,11 +29,20 @@ impl Plugin for InputPlugin {
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn track_pointer(
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
-    interactions: Query<(Option<&Hovered>, Option<&Pressed>), With<Node>>,
+    interactions: Query<
+        (
+            Option<&Hovered>,
+            Option<&Pressed>,
+            Has<Button>,
+            Option<&FocusPolicy>,
+        ),
+        With<Node>,
+    >,
     mut pointer: ResMut<PointerState>,
 ) {
     let Ok(window) = windows.single() else {
@@ -41,7 +51,13 @@ fn track_pointer(
     pointer.click_released = false;
     pointer.over_ui = interactions
         .iter()
-        .any(|(hovered, pressed)| pressed.is_some() || hovered.is_some_and(|h| h.get()));
+        .any(|(hovered, pressed, is_button, policy)| {
+            ui_blocks_pointer(
+                hovered,
+                pressed,
+                is_button || matches!(policy, Some(FocusPolicy::Block)),
+            )
+        });
 
     let Some(position) = window.cursor_position() else {
         pointer.left_pressed = false;
@@ -88,5 +104,70 @@ fn track_pointer(
         pointer.left_pressed = false;
         pointer.active = false;
         pointer.dragging = false;
+    }
+}
+
+/// Whether one UI entity should swallow board pointer input. Only
+/// *blocking* entities count — buttons and `FocusPolicy::Block` panels —
+/// so the full-screen root node (hovered everywhere, blocking nowhere)
+/// never blocks play. This mirrors the old focus system's stop-at-first-
+/// Block semantics.
+fn ui_blocks_pointer(hovered: Option<&Hovered>, pressed: Option<&Pressed>, blocking: bool) -> bool {
+    blocking && (pressed.is_some() || hovered.is_some_and(|h| h.get()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pointer_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<PointerState>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .add_systems(PreUpdate, track_pointer);
+        let mut window = Window::default();
+        window.set_cursor_position(Some(Vec2::new(400.0, 300.0)));
+        app.world_mut().spawn((window, PrimaryWindow));
+        app
+    }
+
+    fn over_ui(app: &App) -> bool {
+        app.world().resource::<PointerState>().over_ui
+    }
+
+    #[test]
+    fn hovered_root_does_not_block_the_board() {
+        // The full-screen root reports hovered wherever the cursor is; it
+        // is neither a button nor a blocking panel, so play must proceed.
+        let mut app = pointer_app();
+        app.world_mut().spawn((Node::default(), Hovered(true)));
+        app.update();
+        assert!(!over_ui(&app));
+    }
+
+    #[test]
+    fn hovered_button_and_blocking_panel_block_the_board() {
+        let mut app = pointer_app();
+        app.world_mut()
+            .spawn((Button, Node::default(), Hovered(true)));
+        app.update();
+        assert!(over_ui(&app));
+
+        let mut app = pointer_app();
+        app.world_mut()
+            .spawn((Node::default(), FocusPolicy::Block, Hovered(true)));
+        app.update();
+        assert!(over_ui(&app));
+    }
+
+    #[test]
+    fn unhovered_button_does_not_block_the_board() {
+        let mut app = pointer_app();
+        app.world_mut()
+            .spawn((Button, Node::default(), Hovered(false)));
+        app.update();
+        assert!(!over_ui(&app));
     }
 }
