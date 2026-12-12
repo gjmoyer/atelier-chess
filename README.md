@@ -28,7 +28,9 @@ computer opponent and configurable skill levels.
 - A real-time 3D set: lathed maple and walnut pieces, a beveled rosewood-and-maple board,
   a dark stone display plinth, brass inlay, soft directional shadows and HDR bloom.
 - Camera views that sweep between the classic eye-level composition and a full overhead
-  board view. Drag to orbit, scroll to zoom, or press `V`.
+  board view. Drag to orbit and tilt, scroll to zoom, or press `V` for the presets.
+  Your window's size and corner, and the board's tilt, orbit and zoom, are remembered
+  from one launch to the next; the presets still reset the view on demand.
 - Six procedural atmospheres, painted live in WESL and subtly animated:
   **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Cherry Blossom**
   — a sakura in full bloom; click the tree (not the board) to stir the blossoms — and **Coastal Dusk**.

@@ -13,6 +13,10 @@ pub const CLASSIC_PITCH: f32 = 0.445; // ~25.5 degrees
 pub const OVERHEAD_PITCH: f32 = 1.50; // ~86 degrees
 pub const CLASSIC_DISTANCE: f32 = 16.6;
 pub const OVERHEAD_DISTANCE: f32 = 18.8;
+pub const MIN_PITCH: f32 = 0.30;
+pub const MAX_PITCH: f32 = 1.545;
+pub const MIN_DISTANCE: f32 = 9.2;
+pub const MAX_DISTANCE: f32 = 19.0;
 
 #[derive(Component)]
 pub struct MainCamera;
@@ -43,12 +47,35 @@ impl Default for CameraRig {
 }
 
 impl CameraRig {
-    pub fn set_side(&mut self, side: ChessColor) {
-        self.side = side;
-        self.target_yaw = match side {
+    fn base_yaw(&self) -> f32 {
+        match self.side {
             ChessColor::White => 0.0,
             ChessColor::Black => std::f32::consts::PI,
-        };
+        }
+    }
+
+    pub fn set_side(&mut self, side: ChessColor) {
+        self.side = side;
+        self.target_yaw = self.base_yaw();
+    }
+
+    /// The viewer's sideways orbit, as an offset from sitting squarely
+    /// behind their own pieces. Saved alongside pitch and distance so a
+    /// launch restores the exact framing, whatever side is chosen.
+    pub fn yaw_offset(&self) -> f32 {
+        wrap_angle(self.target_yaw - self.base_yaw())
+    }
+
+    /// Restore a saved orbit: clamp to the same ranges dragging and
+    /// scrolling allow, then snap onto it (a launch should open already
+    /// framed, not sweep over from somewhere else).
+    pub fn restore_orbit(&mut self, pitch: f32, distance: f32, yaw_offset: f32) {
+        self.target_pitch = pitch.clamp(MIN_PITCH, MAX_PITCH);
+        self.target_distance = distance.clamp(MIN_DISTANCE, MAX_DISTANCE);
+        self.target_yaw = self.base_yaw() + yaw_offset;
+        self.yaw = self.target_yaw;
+        self.pitch = self.target_pitch;
+        self.distance = self.target_distance;
     }
 
     pub fn is_overhead(&self) -> bool {
@@ -135,12 +162,14 @@ fn drive_camera(
 ) {
     if pointer.left_pressed && pointer.active && pointer.dragging {
         rig.target_yaw -= pointer.delta.x * 0.0052;
-        rig.target_pitch = (rig.target_pitch - pointer.delta.y * 0.0038).clamp(0.30, 1.545);
+        rig.target_pitch =
+            (rig.target_pitch - pointer.delta.y * 0.0038).clamp(MIN_PITCH, MAX_PITCH);
     }
 
     for event in wheel.read() {
         if !pointer.over_ui {
-            rig.target_distance = (rig.target_distance - event.y * 0.55).clamp(9.2, 19.0);
+            rig.target_distance =
+                (rig.target_distance - event.y * 0.55).clamp(MIN_DISTANCE, MAX_DISTANCE);
         }
     }
 
@@ -185,4 +214,41 @@ fn wrap_angle(mut angle: f32) -> f32 {
         angle += std::f32::consts::TAU;
     }
     angle
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restored_orbit_snaps_and_clamps_to_the_drag_ranges() {
+        let mut rig = CameraRig::default();
+        rig.restore_orbit(2.0, 100.0, 0.5);
+        assert_eq!(rig.target_pitch, MAX_PITCH);
+        assert_eq!(rig.pitch, MAX_PITCH);
+        assert_eq!(rig.target_distance, MAX_DISTANCE);
+        assert_eq!(rig.distance, MAX_DISTANCE);
+        assert_eq!(rig.target_yaw, 0.5);
+        assert_eq!(rig.yaw, 0.5);
+        assert_eq!(rig.yaw_offset(), 0.5);
+    }
+
+    #[test]
+    fn yaw_offset_is_relative_to_the_chosen_side() {
+        let mut rig = CameraRig::default();
+        rig.restore_orbit(0.8, 12.0, 0.4);
+        rig.set_side(ChessColor::Black);
+        rig.restore_orbit(0.8, 12.0, 0.4);
+        assert!((rig.target_yaw - (std::f32::consts::PI + 0.4)).abs() < 1e-6);
+        assert!((rig.yaw_offset() - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn yaw_offset_wraps_a_full_turn_away() {
+        let rig = CameraRig {
+            target_yaw: std::f32::consts::TAU + 0.25,
+            ..Default::default()
+        };
+        assert!((rig.yaw_offset() - 0.25).abs() < 1e-6);
+    }
 }
