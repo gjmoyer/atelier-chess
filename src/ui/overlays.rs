@@ -1,4 +1,5 @@
-//! Modal layers: the game-over card and the promotion chooser.
+//! Modal layers: the game-over card, the promotion chooser, and the
+//! new-game confirmation.
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -367,5 +368,183 @@ pub(super) fn sync_game_over(
         if text.0 != subtitle {
             text.0 = subtitle.clone();
         }
+    }
+}
+
+pub(super) fn spawn_new_game_confirmation(
+    commands: &mut Commands,
+    assets: &UiAssets,
+    root: Entity,
+) {
+    let layer = commands
+        .spawn((
+            NewGameConfirmLayer,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Visibility::Hidden,
+        ))
+        .id();
+    commands.entity(root).add_child(layer);
+
+    let scrim = commands
+        .spawn((
+            Button,
+            UiActionComponent(UiAction::CancelNewGame),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.025, 0.022, 0.018, 0.54)),
+        ))
+        .id();
+    commands.entity(layer).add_child(scrim);
+
+    let card = commands
+        .spawn((
+            Hovered::default(),
+            FocusPolicy::Block,
+            Node {
+                width: Val::Px(380.0),
+                padding: UiRect::all(Val::Px(30.0)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(10.0),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(20.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.085, 0.075, 0.062, 0.995)),
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.33)),
+            shadow_panel(),
+        ))
+        .id();
+    commands.entity(layer).add_child(card);
+
+    add_text(commands, card, &assets.sans_bold, "NEW GAME", 8.5, gold());
+    add_text_center(
+        commands,
+        card,
+        &assets.serif,
+        "Abandon this game?",
+        30.0,
+        cream(),
+        Node {
+            width: Val::Percent(100.0),
+            margin: UiRect::top(Val::Px(2.0)),
+            ..default()
+        },
+    );
+    add_text_center(
+        commands,
+        card,
+        &assets.sans,
+        "The current game will be lost.",
+        11.0,
+        muted(),
+        Node {
+            width: Val::Percent(100.0),
+            margin: UiRect::bottom(Val::Px(6.0)),
+            ..default()
+        },
+    );
+
+    let row = add_node(
+        commands,
+        card,
+        Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            column_gap: Val::Px(8.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+    );
+
+    let keep = commands
+        .spawn((
+            Button,
+            UiActionComponent(UiAction::CancelNewGame),
+            ButtonTone {
+                normal: Color::NONE,
+                hover: Color::srgba(0.96, 0.91, 0.82, 0.08),
+                press: Color::srgba(0.96, 0.91, 0.82, 0.13),
+            },
+            Node {
+                width: Val::Px(150.0),
+                height: Val::Px(40.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+        ))
+        .id();
+    commands.entity(row).add_child(keep);
+    add_text(
+        commands,
+        keep,
+        &assets.sans_medium,
+        "Keep Playing",
+        10.5,
+        muted(),
+    );
+
+    let confirm = commands
+        .spawn((
+            Button,
+            UiActionComponent(UiAction::ConfirmNewGame),
+            ButtonTone {
+                normal: gold(),
+                hover: Color::srgb(0.88, 0.75, 0.50),
+                press: Color::srgb(0.72, 0.58, 0.35),
+            },
+            Node {
+                width: Val::Px(150.0),
+                height: Val::Px(40.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(gold()),
+        ))
+        .id();
+    commands.entity(row).add_child(confirm);
+    add_text(
+        commands,
+        confirm,
+        &assets.sans_bold,
+        "New Game",
+        11.0,
+        ink(),
+    );
+}
+
+pub(super) fn sync_new_game_confirmation(
+    game: Res<Game>,
+    mut ui: ResMut<UiState>,
+    mut layers: Query<&mut Visibility, With<NewGameConfirmLayer>>,
+) {
+    // A game that ends while the prompt is up (e.g. the Atelier replies)
+    // needs no confirmation any more.
+    if game.status.is_over() {
+        ui.confirm_new_game = false;
+    }
+    let show = ui.confirm_new_game;
+    for mut visibility in &mut layers {
+        *visibility = if show {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
     }
 }

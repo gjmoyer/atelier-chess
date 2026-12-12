@@ -332,6 +332,18 @@ fn capture_storyboard(
             state.next_at = state.frame + 25;
             state.stage = 17;
         }
+        17 => {
+            ui.confirm_new_game = true;
+            state.next_at = state.frame + 50;
+            state.stage = 18;
+        }
+        18 => {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("captures/09_new_game_confirm.png"));
+            state.next_at = state.frame + 25;
+            state.stage = 19;
+        }
         _ => {
             exit.write(AppExit::Success);
         }

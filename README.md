@@ -100,7 +100,9 @@ No installer is required.
 
 Click a piece to see its legal destinations. Click one to move. Pawns reaching the
 eighth rank open the promotion chooser. Against the Atelier, Undo takes back your last
-move together with the reply; in a local match it takes back one ply.
+move together with the reply; in a local match it takes back one ply. Starting a new
+game mid-match asks for confirmation first (with no moves played, or after the game
+has finished, it starts at once).
 
 ## The opponent
 

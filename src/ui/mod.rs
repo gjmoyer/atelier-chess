@@ -130,6 +130,7 @@ pub struct UiState {
     pub settings_anim: f32,
     pub gameover_dismissed: bool,
     pub gameover_delay: f32,
+    pub confirm_new_game: bool,
     last_history_len: usize,
     last_captured: [Vec<Kind>; 2],
     last_capture_lead: i32,
@@ -143,6 +144,7 @@ impl Default for UiState {
             settings_anim: 0.0,
             gameover_dismissed: false,
             gameover_delay: 0.0,
+            confirm_new_game: false,
             last_history_len: usize::MAX,
             last_captured: [Vec::new(), Vec::new()],
             last_capture_lead: i32::MIN,
@@ -164,6 +166,8 @@ pub enum UiAction {
     SetOverhead(bool),
     ToggleMotion,
     NewGame,
+    ConfirmNewGame,
+    CancelNewGame,
     Undo,
     DismissGameOver,
     Promote(Kind),
@@ -346,6 +350,9 @@ struct PromotionLayer;
 #[derive(Component)]
 struct PromotionTitle;
 
+#[derive(Component)]
+struct NewGameConfirmLayer;
+
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
@@ -356,6 +363,7 @@ impl Plugin for UiPlugin {
             // Bevy's 20-system arity limit.
             .add_systems(Update, ensure_hover_components.before(handle_ui_actions))
             .add_systems(Update, clear_stuck_pressed.after(handle_ui_actions))
+            .add_systems(Update, sync_new_game_confirmation)
             .add_systems(
                 Update,
                 (
@@ -673,6 +681,7 @@ fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
     spawn_settings(&mut commands, &assets, root);
     spawn_game_over(&mut commands, &assets, root);
     spawn_promotion(&mut commands, &assets, root);
+    spawn_new_game_confirmation(&mut commands, &assets, root);
 }
 
 fn adapt_ui_scale(windows: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
@@ -707,6 +716,31 @@ fn opponent_change_starts_new_game(
     was_local != requested_is_local && !history_empty
 }
 
+fn execute_new_game(requests: &mut GameRequests, ui: &mut UiState, queue: &mut SfxQueue) {
+    ui.confirm_new_game = false;
+    requests.new_game = true;
+    ui.settings_open = false;
+    ui.gameover_dismissed = false;
+    ui.gameover_delay = 0.0;
+    queue.0.push(Sfx::Ui);
+}
+
+/// Starting over mid-game asks first; with no moves played yet, or once
+/// the game is finished, there is nothing to lose and it starts at once.
+fn start_new_game(
+    game: &Game,
+    requests: &mut GameRequests,
+    ui: &mut UiState,
+    queue: &mut SfxQueue,
+) {
+    if !game.history.is_empty() && !game.status.is_over() {
+        ui.confirm_new_game = true;
+        queue.0.push(Sfx::Ui);
+    } else {
+        execute_new_game(requests, ui, queue);
+    }
+}
+
 fn request_undo(
     game: &Game,
     settings: &GameSettings,
@@ -735,7 +769,9 @@ fn handle_ui_actions(
     mut queue: ResMut<SfxQueue>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
-        if ui.settings_open {
+        if ui.confirm_new_game {
+            ui.confirm_new_game = false;
+        } else if ui.settings_open {
             ui.settings_open = false;
         } else if game.status.is_over() {
             ui.gameover_dismissed = true;
@@ -821,10 +857,13 @@ fn handle_ui_actions(
                 queue.0.push(Sfx::Ui);
             }
             UiAction::NewGame => {
-                requests.new_game = true;
-                ui.settings_open = false;
-                ui.gameover_dismissed = false;
-                ui.gameover_delay = 0.0;
+                start_new_game(&game, &mut requests, &mut ui, &mut queue);
+            }
+            UiAction::ConfirmNewGame => {
+                execute_new_game(&mut requests, &mut ui, &mut queue);
+            }
+            UiAction::CancelNewGame => {
+                ui.confirm_new_game = false;
                 queue.0.push(Sfx::Ui);
             }
             UiAction::Undo => {
@@ -1076,6 +1115,18 @@ mod tests {
         let app = pressed_action_app(UiAction::NewGame, |_| {});
         assert!(app.world().resource::<GameRequests>().new_game);
 
+        let app = pressed_action_app(UiAction::ConfirmNewGame, |world| {
+            world.resource_mut::<UiState>().confirm_new_game = true;
+        });
+        assert!(app.world().resource::<GameRequests>().new_game);
+        assert!(!app.world().resource::<UiState>().confirm_new_game);
+
+        let app = pressed_action_app(UiAction::CancelNewGame, |world| {
+            world.resource_mut::<UiState>().confirm_new_game = true;
+        });
+        assert!(!app.world().resource::<GameRequests>().new_game);
+        assert!(!app.world().resource::<UiState>().confirm_new_game);
+
         let app = pressed_action_app(UiAction::Undo, |world| {
             world
                 .resource_mut::<Game>()
@@ -1100,6 +1151,95 @@ mod tests {
             app.world().resource::<GameRequests>().promotion,
             Some(Kind::Knight)
         );
+    }
+
+    fn game_with_one_move() -> Game {
+        let mut game = Game::new();
+        game.history.push(crate::game::HistoryEntry {
+            mv: crate::chess::Move::normal(
+                crate::chess::Square::new(4, 1),
+                crate::chess::Square::new(4, 3),
+            ),
+            san: "e4".to_string(),
+            by: ChessColor::White,
+            by_human: true,
+        });
+        game
+    }
+
+    #[test]
+    fn new_game_during_a_game_asks_for_confirmation_first() {
+        let app = pressed_action_app(UiAction::NewGame, |world| {
+            world.insert_resource(game_with_one_move());
+        });
+        assert!(
+            !app.world().resource::<GameRequests>().new_game,
+            "mid-game New Game must not take effect before confirmation"
+        );
+        assert!(app.world().resource::<UiState>().confirm_new_game);
+    }
+
+    #[test]
+    fn new_game_after_game_over_needs_no_confirmation() {
+        let app = pressed_action_app(UiAction::NewGame, |world| {
+            let mut game = game_with_one_move();
+            game.status = crate::chess::GameStatus::Checkmate {
+                winner: ChessColor::White,
+            };
+            world.insert_resource(game);
+        });
+        assert!(app.world().resource::<GameRequests>().new_game);
+        assert!(!app.world().resource::<UiState>().confirm_new_game);
+    }
+
+    #[test]
+    fn confirming_new_game_starts_it() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(UiState::default())
+            .insert_resource(GameSettings::default())
+            .insert_resource(CameraRig::default())
+            .insert_resource(crate::backdrop::Atmosphere::default())
+            .insert_resource(GameRequests::default())
+            .insert_resource(game_with_one_move())
+            .insert_resource(SfxQueue::default())
+            .add_systems(Update, handle_ui_actions);
+        app.world_mut()
+            .spawn((Button, Pressed, UiActionComponent(UiAction::NewGame)));
+        app.update();
+        assert!(app.world().resource::<UiState>().confirm_new_game);
+        assert!(!app.world().resource::<GameRequests>().new_game);
+
+        app.world_mut()
+            .spawn((Button, Pressed, UiActionComponent(UiAction::ConfirmNewGame)));
+        app.update();
+        assert!(app.world().resource::<GameRequests>().new_game);
+        assert!(!app.world().resource::<UiState>().confirm_new_game);
+    }
+
+    #[test]
+    fn escape_dismisses_the_new_game_confirmation() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(UiState {
+                confirm_new_game: true,
+                ..default()
+            })
+            .insert_resource(GameSettings::default())
+            .insert_resource(CameraRig::default())
+            .insert_resource(crate::backdrop::Atmosphere::default())
+            .insert_resource(GameRequests::default())
+            .insert_resource(Game::new())
+            .insert_resource(SfxQueue::default())
+            .add_systems(Update, handle_ui_actions);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        assert!(!app.world().resource::<UiState>().confirm_new_game);
+        assert!(!app.world().resource::<GameRequests>().new_game);
     }
 
     #[test]
@@ -1143,6 +1283,8 @@ mod tests {
             UiAction::SetOverhead(true),
             UiAction::ToggleMotion,
             UiAction::NewGame,
+            UiAction::ConfirmNewGame,
+            UiAction::CancelNewGame,
             UiAction::Undo,
             UiAction::DismissGameOver,
             UiAction::Promote(Kind::Queen),
