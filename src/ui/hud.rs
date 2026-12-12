@@ -2,6 +2,7 @@
 //! reliquary, the match-record ledger and the move ledger.
 
 use bevy::prelude::*;
+use bevy::ui_widgets::Button;
 
 use super::*;
 
@@ -18,11 +19,11 @@ pub(super) fn spawn_brand(commands: &mut Commands, assets: &UiAssets, root: Enti
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(11.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(25.0)),
                 ..default()
             },
             BackgroundColor(glass(0.38)),
-            BorderColor(Color::srgba(0.96, 0.91, 0.82, 0.10)),
-            BorderRadius::all(Val::Px(25.0)),
+            BorderColor::all(Color::srgba(0.96, 0.91, 0.82, 0.10)),
         ))
         .id();
     commands.entity(root).add_child(brand);
@@ -35,11 +36,11 @@ pub(super) fn spawn_brand(commands: &mut Commands, assets: &UiAssets, root: Enti
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(Color::srgba(0.08, 0.07, 0.06, 0.6)),
-            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.55)),
-            BorderRadius::MAX,
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.55)),
         ))
         .id();
     commands.entity(brand).add_child(badge);
@@ -71,11 +72,11 @@ pub(super) fn spawn_topbar(commands: &mut Commands, assets: &UiAssets, root: Ent
                 padding: UiRect::all(Val::Px(5.0)),
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(27.0)),
                 ..default()
             },
             BackgroundColor(glass(0.58)),
-            BorderColor(glass_border()),
-            BorderRadius::all(Val::Px(27.0)),
+            BorderColor::all(glass_border()),
             shadow_panel(),
         ))
         .id();
@@ -192,11 +193,11 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(10.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(12.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor(Color::NONE),
-            BorderRadius::all(Val::Px(12.0)),
+            BorderColor::all(Color::NONE),
         ))
         .id();
     commands.entity(parent).add_child(row);
@@ -209,10 +210,10 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
                 top: Val::Px(10.0),
                 bottom: Val::Px(10.0),
                 width: Val::Px(2.0),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderRadius::MAX,
         ))
         .id();
     commands.entity(row).add_child(rail);
@@ -227,11 +228,11 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
                 width: Val::Px(24.0),
                 height: Val::Px(24.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(swatch_bg),
-            BorderColor(Color::srgba(0.98, 0.94, 0.84, 0.35)),
-            BorderRadius::MAX,
+            BorderColor::all(Color::srgba(0.98, 0.94, 0.84, 0.35)),
         ))
         .id();
     commands.entity(row).add_child(swatch);
@@ -276,11 +277,11 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
             Node {
                 padding: UiRect::new(Val::Px(5.0), Val::Px(5.0), Val::Px(2.0), Val::Px(2.0)),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(5.0)),
                 ..default()
             },
             BackgroundColor(gold_soft()),
-            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.35)),
-            BorderRadius::all(Val::Px(5.0)),
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.35)),
             Visibility::Hidden,
         ))
         .id();
@@ -293,11 +294,11 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
             Node {
                 padding: UiRect::new(Val::Px(5.0), Val::Px(5.0), Val::Px(2.0), Val::Px(2.0)),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(5.0)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.82, 0.70, 0.48, 0.10)),
-            BorderColor(Color::srgba(0.82, 0.70, 0.48, 0.28)),
-            BorderRadius::all(Val::Px(5.0)),
+            BorderColor::all(Color::srgba(0.82, 0.70, 0.48, 0.28)),
             Visibility::Hidden,
         ))
         .id();
@@ -337,10 +338,10 @@ fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
             Node {
                 width: Val::Px(18.0),
                 height: Val::Px(2.0),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderRadius::MAX,
         ))
         .id();
     commands.entity(right).add_child(turn_mark);
@@ -396,11 +397,11 @@ pub(super) fn spawn_capture_panel(commands: &mut Commands, assets: &UiAssets, ro
             Node {
                 padding: UiRect::new(Val::Px(6.0), Val::Px(6.0), Val::Px(3.0), Val::Px(3.0)),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
             BackgroundColor(gold_soft()),
-            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.24)),
-            BorderRadius::all(Val::Px(6.0)),
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.24)),
         ))
         .id();
     commands.entity(header).add_child(badge);
@@ -455,6 +456,7 @@ fn spawn_capture_section(
             Node {
                 width: Val::Px(6.0),
                 height: Val::Px(6.0),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(if captured_color == ChessColor::White {
@@ -462,7 +464,6 @@ fn spawn_capture_section(
             } else {
                 walnut_piece()
             }),
-            BorderRadius::MAX,
         ))
         .id();
     commands.entity(label).add_child(swatch);
@@ -640,11 +641,11 @@ fn spawn_record_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor(Color::NONE),
-            BorderRadius::all(Val::Px(6.0)),
+            BorderColor::all(Color::NONE),
         ))
         .id();
     commands.entity(parent).add_child(row);
@@ -804,10 +805,10 @@ fn spawn_small_button(
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 column_gap: Val::Px(6.0),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.96, 0.91, 0.82, 0.045)),
-            BorderRadius::all(Val::Px(8.0)),
         ))
         .id();
     commands.entity(parent).add_child(button);
@@ -849,11 +850,11 @@ pub(super) fn spawn_turn_pill(commands: &mut Commands, assets: &UiAssets, root: 
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(8.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(20.0)),
                 ..default()
             },
             BackgroundColor(glass(0.78)),
-            BorderColor(glass_border()),
-            BorderRadius::all(Val::Px(20.0)),
+            BorderColor::all(glass_border()),
             BoxShadow::new(
                 Color::srgba(0.0, 0.0, 0.0, 0.28),
                 Val::Px(0.0),
@@ -870,10 +871,10 @@ pub(super) fn spawn_turn_pill(commands: &mut Commands, assets: &UiAssets, root: 
             Node {
                 width: Val::Px(7.0),
                 height: Val::Px(7.0),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(cream()),
-            BorderRadius::MAX,
         ))
         .id();
     commands.entity(pill).add_child(dot);
@@ -1110,11 +1111,11 @@ fn spawn_capture_chip(
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(9.0)),
                 ..default()
             },
             BackgroundColor(background),
-            BorderColor(border),
-            BorderRadius::all(Val::Px(9.0)),
+            BorderColor::all(border),
         ))
         .id();
     commands.entity(grid).add_child(chip);
@@ -1151,7 +1152,7 @@ pub(super) fn animate_capture_chips(
         let glow_background = Color::srgba(0.824, 0.675, 0.420, 0.18);
         let glow_border = Color::srgba(0.92, 0.76, 0.48, 0.62);
         background.0 = capture_chip_bg(chip.0).mix(&glow_background, 1.0 - eased);
-        border.0 = capture_chip_border(chip.0).mix(&glow_border, 1.0 - eased);
+        *border = BorderColor::all(capture_chip_border(chip.0).mix(&glow_border, 1.0 - eased));
         for child in children.iter() {
             if let Ok(mut color) = text_colors.get_mut(child) {
                 color.0 = capture_glyph(chip.0).with_alpha(eased);
@@ -1159,7 +1160,7 @@ pub(super) fn animate_capture_chips(
         }
         if t >= 1.0 {
             background.0 = capture_chip_bg(chip.0);
-            border.0 = capture_chip_border(chip.0);
+            *border = BorderColor::all(capture_chip_border(chip.0));
             commands.entity(entity).remove::<CaptureAppear>();
         }
     }
@@ -1208,11 +1209,11 @@ pub(super) fn sync_players(
         } else {
             Color::NONE
         };
-        border.0 = if active {
+        *border = BorderColor::all(if active {
             Color::srgba(0.824, 0.675, 0.420, 0.36)
         } else {
             Color::NONE
-        };
+        });
     }
     for (name, mut color) in &mut names {
         let active = name.0 == active_side && !game.status.is_over();
@@ -1313,11 +1314,11 @@ pub(super) fn sync_record(
         } else {
             Color::NONE
         };
-        border.0 = if active {
+        *border = BorderColor::all(if active {
             Color::srgba(0.824, 0.675, 0.420, 0.22)
         } else {
             Color::NONE
-        };
+        });
     }
     for (label, mut color) in &mut labels {
         color.0 = if label.0 == settings.level {
@@ -1439,7 +1440,7 @@ pub(super) fn sync_turn(
         _ => glass_border(),
     };
     for mut color in &mut pills {
-        color.0 = border;
+        *color = BorderColor::all(border);
     }
 }
 
@@ -1520,17 +1521,15 @@ pub(super) fn sync_move_list(
     let first = pairs.saturating_sub(8);
     for pair in first..pairs {
         let row = commands
-            .spawn((
-                Node {
-                    width: Val::Percent(100.0),
-                    height: Val::Px(18.0),
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(6.0),
-                    ..default()
-                },
-                BorderRadius::all(Val::Px(4.0)),
-            ))
+            .spawn((Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(18.0),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(6.0),
+                border_radius: BorderRadius::all(Val::Px(4.0)),
+                ..default()
+            },))
             .id();
         commands.entity(list).add_child(row);
         add_text(

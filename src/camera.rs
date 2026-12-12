@@ -1,9 +1,9 @@
 //! The display camera: a cinematic view that can be orbited all the way
 //! overhead, with velvet-smooth emphasis.
 
-use bevy::core_pipeline::bloom::{Bloom, BloomCompositeMode};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::input::mouse::MouseWheel;
+use bevy::post_process::bloom::{Bloom, BloomCompositeMode};
 use bevy::prelude::*;
 
 use crate::chess::Color as ChessColor;
@@ -89,7 +89,6 @@ fn spawn_camera(mut commands: Commands, rig: Res<CameraRig>) {
         Camera3d::default(),
         Camera {
             order: 1,
-            hdr: true,
             clear_color: ClearColorConfig::Custom(Color::srgb(0.06, 0.05, 0.04)),
             ..default()
         },
@@ -131,7 +130,7 @@ fn orbit_position(yaw: f32, pitch: f32, distance: f32) -> Vec3 {
 fn drive_camera(
     pointer: Res<PointerState>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut wheel: EventReader<MouseWheel>,
+    mut wheel: MessageReader<MouseWheel>,
     mut rig: ResMut<CameraRig>,
 ) {
     if pointer.left_pressed && pointer.active && pointer.dragging {

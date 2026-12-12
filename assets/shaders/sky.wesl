@@ -1,7 +1,7 @@
 // Atelier Chess — procedural atmosphere shader.
 // Every backdrop is painted in real time, so it stays crisp at any resolution.
-#import bevy_pbr::forward_io::VertexOutput
-#import bevy_pbr::mesh_view_bindings::view
+import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::mesh_view_bindings::view;
 
 const PI: f32 = 3.14159265359;
 
@@ -16,7 +16,7 @@ struct BackdropSettings {
     gust: f32,
 };
 
-@group(2) @binding(0) var<uniform> settings: BackdropSettings;
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> settings: BackdropSettings;
 
 fn hash21(p: vec2<f32>) -> f32 {
     var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);

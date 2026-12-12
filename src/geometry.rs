@@ -3,10 +3,10 @@
 //! The pieces are turned on a virtual lathe. The knights are a beveled,
 //! hand-drawn silhouette, which gives the set its slightly sculptural character.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::math::{Vec2, Vec3};
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
-use bevy::render::render_asset::RenderAssetUsages;
 
 fn mesh_from_parts(
     positions: Vec<[f32; 3]>,

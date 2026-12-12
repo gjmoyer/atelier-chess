@@ -4,10 +4,12 @@
 //! keeps the atmosphere inside the same camera as the board, which avoids the
 //! fragile compositing that layered cameras can produce during camera moves.
 
-use bevy::pbr::{MaterialPlugin, NotShadowCaster, NotShadowReceiver};
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::pbr::MaterialPlugin;
 use bevy::prelude::*;
 use bevy::reflect::TypePath;
-use bevy::render::render_resource::{AsBindGroup, ShaderRef};
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 use bevy::window::PrimaryWindow;
 
 use crate::geometry::inverted_sphere;
@@ -108,7 +110,7 @@ impl Atmosphere {
     }
 }
 
-// The fields are read by the WGSL shader, not by Rust, and Bevy's
+// The fields are read by the WESL shader, not by Rust, and Bevy's
 // `ShaderType` derive emits per-field `check` helpers that Rust sees as
 // dead code; the targeted allow is contained to this one struct.
 #[allow(dead_code)]
@@ -138,7 +140,15 @@ pub struct SkyMaterial {
 
 impl Material for SkyMaterial {
     fn fragment_shader() -> ShaderRef {
-        "shaders/sky.wgsl".into()
+        "shaders/sky.wesl".into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
     }
 }
 
@@ -149,14 +159,10 @@ pub struct BackdropPlugin;
 
 impl Plugin for BackdropPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<SkyMaterial> {
-            prepass_enabled: false,
-            shadows_enabled: false,
-            ..default()
-        })
-        .init_resource::<Atmosphere>()
-        .add_systems(Startup, setup_sky)
-        .add_systems(Update, (stir_blossoms, paint_sky));
+        app.add_plugins(MaterialPlugin::<SkyMaterial>::default())
+            .init_resource::<Atmosphere>()
+            .add_systems(Startup, setup_sky)
+            .add_systems(Update, (stir_blossoms, paint_sky));
     }
 }
 
@@ -190,7 +196,7 @@ fn setup_sky(
 /// Index of the Cherry Blossom scene in `SCENES`.
 const SAKURA_SCENE: usize = 4;
 
-/// Canopy cluster centres/radii, mirroring `sakura_canopy` in `sky.wgsl`.
+/// Canopy cluster centres/radii, mirroring `sakura_canopy` in `sky.wesl`.
 /// Keep in sync with the shader cluster table.
 const SAKURA_CLUSTERS: [(f32, f32, f32); 37] = [
     (0.16, 0.32, 0.08),
@@ -233,7 +239,7 @@ const SAKURA_CLUSTERS: [(f32, f32, f32); 37] = [
 ];
 
 /// Bezier branches as `(start, control, end, radius_start, radius_end)`,
-/// mirroring `sakura_tree` in `sky.wgsl`. Keep in sync with the shader.
+/// mirroring `sakura_tree` in `sky.wesl`. Keep in sync with the shader.
 type SakuraBranch = ((f32, f32), (f32, f32), (f32, f32), f32, f32);
 
 const SAKURA_BRANCHES: [SakuraBranch; 31] = [
@@ -399,7 +405,7 @@ fn paint_sky(
         .map(|window| window.width() / window.height().max(1.0))
         .unwrap_or(16.0 / 10.0);
 
-    if let Some(material) = materials.get_mut(&handle.0) {
+    if let Some(mut material) = materials.get_mut(&handle.0) {
         material.settings = BackdropSettings {
             time: atmosphere.anim_time,
             aspect,

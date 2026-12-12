@@ -69,12 +69,15 @@ pub fn setup_piece_assets(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let load_mipped = |path: &'static str| -> Handle<Image> {
-        asset_server.load_with_settings(path, |settings: &mut ImageLoaderSettings| {
-            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                anisotropy_clamp: 8,
-                ..ImageSamplerDescriptor::linear()
-            });
-        })
+        asset_server
+            .load_builder()
+            .with_settings(|settings: &mut ImageLoaderSettings| {
+                settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                    anisotropy_clamp: 8,
+                    ..ImageSamplerDescriptor::linear()
+                });
+            })
+            .load(path)
     };
     let light_texture: Handle<Image> = load_mipped("textures/wood_piece_light.dds");
     let dark_texture: Handle<Image> = load_mipped("textures/wood_piece_dark.dds");

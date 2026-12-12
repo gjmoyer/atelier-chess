@@ -29,7 +29,7 @@ computer opponent and configurable skill levels.
   a dark stone display plinth, brass inlay, soft directional shadows and HDR bloom.
 - Camera views that sweep between the classic eye-level composition and a full overhead
   board view. Drag to orbit, scroll to zoom, or press `V`.
-- Six procedural atmospheres, painted live in WGSL and subtly animated:
+- Six procedural atmospheres, painted live in WESL and subtly animated:
   **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Cherry Blossom**
   — a sakura in full bloom; click the tree (not the board) to stir the blossoms — and **Coastal Dusk**.
 - A design studio for changing scene, side, opponent, skill, camera style, ambient
@@ -165,7 +165,7 @@ src/
 engine/
   src/lib.rs     native bitboard engine, evaluation, PVS search, tests
 assets/
-  shaders/       animated atmosphere shader (WGSL)
+  shaders/       animated atmosphere shader (WESL)
   textures/      procedural wood/stone, markers, icons (PNG + mipmapped DDS)
   scenes/        thumbnails, rendered from the real shader
 tools/

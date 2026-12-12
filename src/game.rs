@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use atelier_engine::Level;
-use bevy::pbr::NotShadowCaster;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -423,7 +423,7 @@ fn spawn_marker_entities(
     ));
 }
 
-pub(crate) fn piece_at_ray(ray: &bevy::math::Ray3d, position: &Position) -> Option<Square> {
+pub(crate) fn piece_at_ray(ray: &bevy::shape::Ray3d, position: &Position) -> Option<Square> {
     let dir = *ray.direction;
     let mut best: Option<(f32, Square)> = None;
     for raw in 0u8..64 {

@@ -2,6 +2,7 @@
 //! camera choices, the motion switch, and their sync systems.
 
 use bevy::prelude::*;
+use bevy::ui_widgets::Button;
 
 use super::*;
 
@@ -54,7 +55,7 @@ pub(super) fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: E
                 ..default()
             },
             BackgroundColor(Color::srgba(0.075, 0.066, 0.055, 0.995)),
-            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.25)),
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.25)),
             BoxShadow::new(
                 Color::srgba(0.0, 0.0, 0.0, 0.46),
                 Val::Px(-8.0),
@@ -116,10 +117,10 @@ pub(super) fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: E
                 height: Val::Px(34.0),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderRadius::MAX,
         ))
         .id();
     commands.entity(header).add_child(close);
@@ -261,10 +262,10 @@ pub(super) fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: E
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 column_gap: Val::Px(8.0),
+                border_radius: BorderRadius::all(Val::Px(10.0)),
                 ..default()
             },
             BackgroundColor(gold()),
-            BorderRadius::all(Val::Px(10.0)),
         ))
         .id();
     commands.entity(panel).add_child(new_game);
@@ -299,11 +300,11 @@ fn spawn_scene_tile(
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(3.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(10.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor(Color::NONE),
-            BorderRadius::all(Val::Px(10.0)),
+            BorderColor::all(Color::NONE),
         ))
         .id();
     commands.entity(parent).add_child(tile);
@@ -352,11 +353,11 @@ fn add_segmented_row(commands: &mut Commands, assets: &UiAssets, parent: Entity)
                 column_gap: Val::Px(3.0),
                 padding: UiRect::all(Val::Px(3.0)),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(12.0)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.03, 0.028, 0.023, 0.35)),
-            BorderColor(Color::srgba(0.96, 0.91, 0.82, 0.08)),
-            BorderRadius::all(Val::Px(12.0)),
+            BorderColor::all(Color::srgba(0.96, 0.91, 0.82, 0.08)),
         ))
         .id();
     commands.entity(parent).add_child(row);
@@ -383,11 +384,11 @@ fn add_side_choice(
                 justify_content: JustifyContent::Center,
                 column_gap: Val::Px(7.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor(Color::NONE),
-            BorderRadius::all(Val::Px(8.0)),
+            BorderColor::all(Color::NONE),
         ))
         .id();
     commands.entity(parent).add_child(button);
@@ -397,6 +398,7 @@ fn add_side_choice(
                 width: Val::Px(9.0),
                 height: Val::Px(9.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(if color == ChessColor::White {
@@ -404,8 +406,7 @@ fn add_side_choice(
             } else {
                 walnut_piece()
             }),
-            BorderColor(Color::srgba(0.96, 0.91, 0.82, 0.25)),
-            BorderRadius::MAX,
+            BorderColor::all(Color::srgba(0.96, 0.91, 0.82, 0.25)),
         ))
         .id();
     commands.entity(button).add_child(dot);
@@ -438,11 +439,11 @@ fn add_opponent_choice(
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor(Color::NONE),
-            BorderRadius::all(Val::Px(8.0)),
+            BorderColor::all(Color::NONE),
         ))
         .id();
     commands.entity(parent).add_child(button);
@@ -469,11 +470,11 @@ fn add_level_choice(commands: &mut Commands, assets: &UiAssets, parent: Entity, 
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor(Color::NONE),
-            BorderRadius::all(Val::Px(8.0)),
+            BorderColor::all(Color::NONE),
         ))
         .id();
     commands.entity(parent).add_child(button);
@@ -506,11 +507,11 @@ fn add_camera_choice(
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor(Color::NONE),
-            BorderRadius::all(Val::Px(8.0)),
+            BorderColor::all(Color::NONE),
         ))
         .id();
     commands.entity(parent).add_child(button);
@@ -573,11 +574,11 @@ fn spawn_motion_row(commands: &mut Commands, assets: &UiAssets, parent: Entity) 
                 height: Val::Px(23.0),
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(gold_soft()),
-            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.28)),
-            BorderRadius::MAX,
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.28)),
         ))
         .id();
     commands.entity(row).add_child(switch);
@@ -590,10 +591,10 @@ fn spawn_motion_row(commands: &mut Commands, assets: &UiAssets, parent: Entity) 
                 top: Val::Px(2.0),
                 width: Val::Px(17.0),
                 height: Val::Px(17.0),
+                border_radius: BorderRadius::MAX,
                 ..default()
             },
             BackgroundColor(gold()),
-            BorderRadius::MAX,
         ))
         .id();
     commands.entity(switch).add_child(knob);
@@ -726,13 +727,13 @@ pub(super) fn sync_settings(
     for (tile, interaction, mut border, mut background) in &mut tiles {
         let active = tile.0 == atmosphere.scene;
         let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
-        border.0 = if active {
+        *border = BorderColor::all(if active {
             gold()
         } else if hover {
             Color::srgba(0.96, 0.91, 0.82, 0.35)
         } else {
             Color::srgba(0.96, 0.91, 0.82, 0.08)
-        };
+        });
         background.0 = if active {
             Color::srgba(0.824, 0.675, 0.420, 0.10)
         } else if hover {
@@ -765,11 +766,11 @@ pub(super) fn sync_settings(
         } else {
             Color::NONE
         };
-        border.0 = if active {
+        *border = BorderColor::all(if active {
             Color::srgba(0.824, 0.675, 0.420, 0.52)
         } else {
             Color::NONE
-        };
+        });
     }
     for (label, mut color) in &mut side_labels {
         color.0 = if label.0 == settings.side {
@@ -788,11 +789,11 @@ pub(super) fn sync_settings(
         } else {
             Color::NONE
         };
-        border.0 = if active {
+        *border = BorderColor::all(if active {
             Color::srgba(0.824, 0.675, 0.420, 0.52)
         } else {
             Color::NONE
-        };
+        });
     }
     for (label, mut color) in &mut camera_labels {
         color.0 = if label.0 == rig.is_overhead() {
@@ -933,11 +934,11 @@ pub(super) fn sync_opponent_level(
         } else {
             Color::NONE
         };
-        border.0 = if active {
+        *border = BorderColor::all(if active {
             Color::srgba(0.824, 0.675, 0.420, 0.52)
         } else {
             Color::NONE
-        };
+        });
     }
     for (label, mut color) in &mut opponent_labels {
         color.0 = if label.0 == settings.opponent {
@@ -956,11 +957,11 @@ pub(super) fn sync_opponent_level(
         } else {
             Color::NONE
         };
-        border.0 = if active {
+        *border = BorderColor::all(if active {
             Color::srgba(0.824, 0.675, 0.420, 0.52)
         } else {
             Color::NONE
-        };
+        });
     }
     for (label, mut color) in &mut level_labels {
         color.0 = if label.0 == settings.level {

@@ -2,8 +2,8 @@
 //! brushed brass line, and a dark stone plinth.
 
 use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::Affine2;
-use bevy::pbr::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 
 use crate::chess::Square;
@@ -63,12 +63,15 @@ fn spawn_board(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let load_mipped = |path: &'static str| -> Handle<Image> {
-        asset_server.load_with_settings(path, |settings: &mut ImageLoaderSettings| {
-            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                anisotropy_clamp: 8,
-                ..ImageSamplerDescriptor::linear()
-            });
-        })
+        asset_server
+            .load_builder()
+            .with_settings(|settings: &mut ImageLoaderSettings| {
+                settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                    anisotropy_clamp: 8,
+                    ..ImageSamplerDescriptor::linear()
+                });
+            })
+            .load(path)
     };
     let maple: Handle<Image> = load_mipped("textures/wood_maple.dds");
     let rosewood: Handle<Image> = load_mipped("textures/wood_rosewood.dds");

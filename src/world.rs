@@ -1,14 +1,14 @@
 //! Light is the quiet luxury of this scene: a warm sun, two cool fills, and
 //! crisp, grounded shadows.
 
-use bevy::pbr::CascadeShadowConfigBuilder;
+use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 
 pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(AmbientLight {
+        app.insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.72, 0.66, 0.57),
             brightness: 250.0,
             ..default()
@@ -23,7 +23,7 @@ fn setup_lights(mut commands: Commands) {
         DirectionalLight {
             illuminance: 3_800.0,
             color: Color::srgb(1.0, 0.89, 0.74),
-            shadows_enabled: true,
+            shadow_maps_enabled: true,
             shadow_depth_bias: 0.05,
             shadow_normal_bias: 2.2,
             ..default()
@@ -43,7 +43,7 @@ fn setup_lights(mut commands: Commands) {
         DirectionalLight {
             illuminance: 700.0,
             color: Color::srgb(0.66, 0.77, 0.94),
-            shadows_enabled: false,
+            shadow_maps_enabled: false,
             ..default()
         },
         Transform::from_xyz(6.5, 5.0, 3.0).looking_at(Vec3::new(0.0, 0.5, 0.0), Vec3::Y),
@@ -56,7 +56,7 @@ fn setup_lights(mut commands: Commands) {
             intensity: 1_500_000.0,
             range: 30.0,
             color: Color::srgb(1.0, 0.88, 0.74),
-            shadows_enabled: false,
+            shadow_maps_enabled: false,
             radius: 1.0,
             ..default()
         },
@@ -69,7 +69,7 @@ fn setup_lights(mut commands: Commands) {
             intensity: 700_000.0,
             range: 24.0,
             color: Color::srgb(0.90, 0.87, 0.80),
-            shadows_enabled: false,
+            shadow_maps_enabled: false,
             radius: 1.2,
             ..default()
         },
@@ -82,7 +82,7 @@ fn setup_lights(mut commands: Commands) {
             intensity: 700_000.0,
             range: 26.0,
             color: Color::srgb(0.90, 0.88, 0.80),
-            shadows_enabled: false,
+            shadow_maps_enabled: false,
             radius: 1.0,
             ..default()
         },
@@ -97,7 +97,7 @@ fn setup_lights(mut commands: Commands) {
             color: Color::srgb(1.0, 0.74, 0.48),
             inner_angle: 0.5,
             outer_angle: 0.95,
-            shadows_enabled: false,
+            shadow_maps_enabled: false,
             ..default()
         },
         Transform::from_xyz(0.0, 6.0, -8.0).looking_at(Vec3::new(0.0, 0.4, 0.0), Vec3::Y),

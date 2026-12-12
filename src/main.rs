@@ -1,3 +1,9 @@
+// Bevy 0.20 deprecates the legacy `Interaction`/`widget::Button` UI APIs in
+// favour of the picking/widgets crates, but still maintains them (removal
+// planned after 0.20). The HUD's polling-style interaction handling is
+// built on them, so keep using them until the picking migration is done.
+#![allow(deprecated)]
+
 mod ai;
 mod audio;
 mod backdrop;
@@ -58,7 +64,7 @@ fn main() {
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "Atelier Chess".into(),
-                    resolution: WindowResolution::new(1680.0, 1050.0),
+                    resolution: WindowResolution::new(1680, 1050),
                     position: WindowPosition::Centered(MonitorSelection::Primary),
                     present_mode: PresentMode::AutoVsync,
                     resizable: true,
@@ -119,7 +125,7 @@ fn capture_scenes(
     mut commands: Commands,
     mut survey: ResMut<SceneSurvey>,
     mut atmosphere: ResMut<backdrop::Atmosphere>,
-    mut exit: EventWriter<AppExit>,
+    mut exit: MessageWriter<AppExit>,
 ) {
     survey.frame += 1;
     if survey.frame < 70 || survey.frame < survey.next_at {
@@ -170,7 +176,7 @@ fn capture_storyboard(
     mut game: ResMut<game::Game>,
     mut settings: ResMut<game::GameSettings>,
     mut ui: ResMut<UiState>,
-    mut exit: EventWriter<AppExit>,
+    mut exit: MessageWriter<AppExit>,
     camera: Query<(), With<MainCamera>>,
 ) {
     if camera.is_empty() {

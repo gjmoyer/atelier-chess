@@ -1,6 +1,7 @@
 //! Modal layers: the game-over card and the promotion chooser.
 
 use bevy::prelude::*;
+use bevy::ui_widgets::Button;
 
 use super::*;
 
@@ -47,11 +48,11 @@ pub(super) fn spawn_game_over(commands: &mut Commands, assets: &UiAssets, root: 
                 align_items: AlignItems::Center,
                 row_gap: Val::Px(8.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(22.0)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.085, 0.075, 0.062, 0.995)),
-            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.33)),
-            BorderRadius::all(Val::Px(22.0)),
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.33)),
             shadow_panel(),
         ))
         .id();
@@ -101,10 +102,10 @@ pub(super) fn spawn_game_over(commands: &mut Commands, assets: &UiAssets, root: 
                 height: Val::Px(42.0),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(Val::Px(9.0)),
                 ..default()
             },
             BackgroundColor(gold()),
-            BorderRadius::all(Val::Px(9.0)),
         ))
         .id();
     commands.entity(card).add_child(new_game);
@@ -131,10 +132,10 @@ pub(super) fn spawn_game_over(commands: &mut Commands, assets: &UiAssets, root: 
                 height: Val::Px(34.0),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderRadius::all(Val::Px(8.0)),
         ))
         .id();
     commands.entity(card).add_child(review);
@@ -190,11 +191,11 @@ pub(super) fn spawn_promotion(commands: &mut Commands, assets: &UiAssets, root: 
                 align_items: AlignItems::Center,
                 row_gap: Val::Px(14.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(20.0)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.085, 0.075, 0.062, 0.995)),
-            BorderColor(Color::srgba(0.824, 0.675, 0.420, 0.33)),
-            BorderRadius::all(Val::Px(20.0)),
+            BorderColor::all(Color::srgba(0.824, 0.675, 0.420, 0.33)),
             shadow_panel(),
         ))
         .id();
@@ -248,11 +249,11 @@ pub(super) fn spawn_promotion(commands: &mut Commands, assets: &UiAssets, root: 
                     justify_content: JustifyContent::Center,
                     row_gap: Val::Px(2.0),
                     border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(10.0)),
                     ..default()
                 },
                 BackgroundColor(Color::srgba(0.96, 0.91, 0.82, 0.05)),
-                BorderColor(Color::srgba(0.96, 0.91, 0.82, 0.10)),
-                BorderRadius::all(Val::Px(10.0)),
+                BorderColor::all(Color::srgba(0.96, 0.91, 0.82, 0.10)),
             ))
             .id();
         commands.entity(row).add_child(button);

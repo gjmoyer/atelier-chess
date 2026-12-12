@@ -15,7 +15,9 @@ use overlays::*;
 use settings_panel::*;
 
 use bevy::prelude::*;
+use bevy::text::{FontSize, FontSource, Justify};
 use bevy::ui::{FocusPolicy, UiScale};
+use bevy::ui_widgets::Button;
 use bevy::window::PrimaryWindow;
 
 use atelier_engine::Level;
@@ -419,8 +421,8 @@ fn add_text_styled(
     let mut entity = commands.spawn((
         Text::new(content),
         TextFont {
-            font: font.clone(),
-            font_size: size,
+            font: FontSource::Handle(font.clone()),
+            font_size: FontSize::Px(size),
             ..default()
         },
         TextColor(color),
@@ -451,7 +453,7 @@ fn add_text_center(
         size,
         color,
         node,
-        Some(TextLayout::new_with_justify(JustifyText::Center)),
+        Some(TextLayout::justify(Justify::Center)),
     )
 }
 
@@ -505,9 +507,9 @@ fn add_icon_button(
                 justify_content: JustifyContent::Center,
                 column_gap: Val::Px(8.0),
                 padding: UiRect::horizontal(Val::Px(10.0)),
+                border_radius: BorderRadius::all(Val::Px(21.0)),
                 ..default()
             },
-            BorderRadius::all(Val::Px(21.0)),
             BackgroundColor(Color::NONE),
         ))
         .id();
@@ -575,11 +577,11 @@ fn add_panel(commands: &mut Commands, parent: Entity, width: f32, padding: f32) 
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(12.0),
                 border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(18.0)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.075, 0.066, 0.055, 1.0)),
-            BorderColor(glass_border()),
-            BorderRadius::all(Val::Px(18.0)),
+            BorderColor::all(glass_border()),
             shadow_panel(),
         ))
         .id();
