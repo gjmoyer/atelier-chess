@@ -13,7 +13,6 @@ struct BackdropSettings {
     transition: f32,
     motion: f32,
     vignette: f32,
-    parallax: f32,
     gust: f32,
 };
 

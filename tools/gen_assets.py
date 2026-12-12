@@ -2,6 +2,7 @@
 """Generate the static art, textures, icons, thumbnails and sounds for Atelier Chess.
 
 Everything is deterministic. Run from the project root:
+    .venv/bin/pip install -r tools/requirements.txt
     .venv/bin/python tools/gen_assets.py
 """
 from __future__ import annotations
@@ -111,7 +112,6 @@ def make_wood(name, colors, ring_freq, contrast, seed, grain="h", pores=0.35, si
 
 # ---------------------------------------------------------------- board wood
 make_wood("wood_maple", [(208, 189, 155), (244, 232, 208)], 46, 0.18, 11, pores=0.30)
-make_wood("wood_walnut", [(50, 30, 22), (103, 61, 42)], 42, 0.38, 23, pores=0.55)
 make_wood("wood_rosewood", [(49, 27, 22), (102, 58, 40)], 40, 0.40, 29, pores=0.5)
 make_wood("wood_frame", [(50, 30, 20), (117, 73, 47)], 34, 0.40, 37, pores=0.45)
 make_wood("wood_piece_light", [(190, 169, 132), (240, 227, 202)], 36, 0.13, 41, grain="v", pores=0.15)
@@ -233,14 +233,6 @@ def eye(d, s):
     d.ellipse((s * 0.38, s * 0.37, s * 0.62, s * 0.63), outline=WHITE, width=int(s * 0.055))
 
 
-def palette(d, s):
-    d.ellipse((s * 0.16, s * 0.14, s * 0.84, s * 0.86), outline=WHITE, width=int(s * 0.055))
-    for x, y in [(0.38, 0.38), (0.62, 0.35), (0.68, 0.58), (0.42, 0.65)]:
-        rr = s * 0.045
-        d.ellipse((s * x - rr, s * y - rr, s * x + rr, s * y + rr), fill=WHITE)
-    d.ellipse((s * 0.18, s * 0.50, s * 0.33, s * 0.65), fill=(0, 0, 0, 0))
-
-
 def close(d, s):
     d.line((s * 0.28, s * 0.28, s * 0.72, s * 0.72), fill=WHITE, width=int(s * 0.06))
     d.line((s * 0.72, s * 0.28, s * 0.28, s * 0.72), fill=WHITE, width=int(s * 0.06))
@@ -274,11 +266,7 @@ def check(d, s):
     d.line((s * 0.43, s * 0.71, s * 0.78, s * 0.31), fill=WHITE, width=int(s * 0.065))
 
 
-def chevron(d, s):
-    d.line((s * 0.38, s * 0.22, s * 0.68, s * 0.50, s * 0.38, s * 0.78), fill=WHITE, width=int(s * 0.065))
-
-
-for fn, nm in [(gear, "gear"), (eye, "eye"), (palette, "palette"), (close, "close"), (undo, "undo"), (restart, "restart"), (volume, "volume"), (mute, "mute"), (check, "check"), (chevron, "chevron")]:
+for fn, nm in [(gear, "gear"), (eye, "eye"), (close, "close"), (undo, "undo"), (restart, "restart"), (volume, "volume"), (mute, "mute"), (check, "check")]:
     icon(fn, nm)
 
 # --------------------------------------------------------------- thumbnails
@@ -530,7 +518,6 @@ def write_dds(src: Path, dst: Path):
 
 for name in [
     "wood_maple",
-    "wood_walnut",
     "wood_rosewood",
     "wood_frame",
     "wood_piece_light",

@@ -152,6 +152,7 @@ fn drive_camera(
 
 fn settle_camera(
     time: Res<Time>,
+    atmosphere: Option<Res<crate::backdrop::Atmosphere>>,
     mut rig: ResMut<CameraRig>,
     mut camera: Single<&mut Transform, With<MainCamera>>,
 ) {
@@ -162,9 +163,12 @@ fn settle_camera(
     rig.pitch += (rig.target_pitch - rig.pitch) * (1.0 - (-dt * 7.0).exp());
     rig.distance += (rig.target_distance - rig.distance) * (1.0 - (-dt * 4.2).exp());
 
+    // The idle "breathing" follows the ambient-motion setting: motion off
+    // settles the camera completely still.
+    let motion = atmosphere.map(|a| a.motion_blend).unwrap_or(1.0);
     let idle = time.elapsed_secs();
-    let breathe_yaw = (idle * 0.063).sin() * 0.0018;
-    let breathe_pitch = (idle * 0.051 + 0.7).sin() * 0.0012;
+    let breathe_yaw = (idle * 0.063).sin() * 0.0018 * motion;
+    let breathe_pitch = (idle * 0.051 + 0.7).sin() * 0.0012 * motion;
     let position = orbit_position(
         rig.yaw + breathe_yaw,
         rig.pitch + breathe_pitch,

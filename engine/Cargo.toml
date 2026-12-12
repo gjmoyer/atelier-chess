@@ -2,6 +2,7 @@
 name = "atelier-engine"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "A small, self-contained chess search engine for Atelier Chess"
 license = "MIT"
 

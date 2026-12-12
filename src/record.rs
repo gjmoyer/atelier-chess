@@ -55,9 +55,18 @@ impl MatchRecord {
     fn add(&mut self, level: Level, outcome: Outcome) {
         let entry = &mut self.levels[level_index(level)];
         match outcome {
-            Outcome::Win => entry.wins += 1,
-            Outcome::Loss => entry.losses += 1,
-            Outcome::Draw => entry.draws += 1,
+            Outcome::Win => entry.wins = entry.wins.saturating_add(1),
+            Outcome::Loss => entry.losses = entry.losses.saturating_add(1),
+            Outcome::Draw => entry.draws = entry.draws.saturating_add(1),
+        }
+    }
+
+    fn remove(&mut self, level: Level, outcome: Outcome) {
+        let entry = &mut self.levels[level_index(level)];
+        match outcome {
+            Outcome::Win => entry.wins = entry.wins.saturating_sub(1),
+            Outcome::Loss => entry.losses = entry.losses.saturating_sub(1),
+            Outcome::Draw => entry.draws = entry.draws.saturating_sub(1),
         }
     }
 }
@@ -71,14 +80,16 @@ fn level_index(level: Level) -> usize {
 }
 
 /// The game whose result has been counted. A new revision is a new match, so
-/// undoing after a game-over card can never count the same game twice.
+/// a game can never be counted twice at once; but undoing a finished game
+/// retracts its result, so the ledger ends up holding the outcome of the
+/// match as it was actually left (see `record_finished_games`).
 #[derive(Resource, Debug)]
 struct RecordWatch {
     revision: Option<u64>,
     level: Level,
     side: ChessColor,
     atelier: bool,
-    counted: bool,
+    counted_outcome: Option<(Level, Outcome)>,
 }
 
 impl Default for RecordWatch {
@@ -88,7 +99,7 @@ impl Default for RecordWatch {
             level: Level::Club,
             side: ChessColor::White,
             atelier: true,
-            counted: false,
+            counted_outcome: None,
         }
     }
 }
@@ -149,8 +160,9 @@ fn record_finished_games(
     mut watch: ResMut<RecordWatch>,
 ) {
     if watch.revision != Some(game.revision) {
+        // A new match: any result counted for the previous game stands.
         watch.revision = Some(game.revision);
-        watch.counted = false;
+        watch.counted_outcome = None;
     }
     // Settings may change before the first move without starting a new game.
     // Freeze them once the first move is played so the result belongs to the
@@ -160,15 +172,20 @@ fn record_finished_games(
         watch.side = settings.side;
         watch.atelier = !settings.is_local();
     }
-    if !game.status.is_over() || watch.counted {
+    if !game.status.is_over() {
+        // The game was reopened (undo after the game-over card): retract the
+        // counted result so the ledger reflects how the match now ends.
+        if let Some((level, outcome)) = watch.counted_outcome.take() {
+            record.remove(level, outcome);
+        }
         return;
     }
-    watch.counted = true;
-    if !watch.atelier {
+    if watch.counted_outcome.is_some() || !watch.atelier {
         return;
     }
     if let Some(outcome) = outcome_for(game.status, watch.side) {
         record.add(watch.level, outcome);
+        watch.counted_outcome = Some((watch.level, outcome));
     }
 }
 
@@ -371,6 +388,31 @@ mod tests {
                 draws: 0,
             }
         );
+        assert_eq!(record.total().games(), 1);
+    }
+
+    #[test]
+    fn undoing_a_finished_game_revises_the_record() {
+        let mut app = record_app(Opponent::Atelier, Level::Club);
+        app.world_mut().resource_mut::<Game>().status = GameStatus::Checkmate {
+            winner: ChessColor::White,
+        };
+        app.update();
+        assert_eq!(app.world().resource::<MatchRecord>().total().wins, 1);
+
+        // Undo reopens the game: the counted win is retracted.
+        app.world_mut().resource_mut::<Game>().status = GameStatus::Active;
+        app.update();
+        assert_eq!(app.world().resource::<MatchRecord>().total().games(), 0);
+
+        // Finishing the reopened game the other way counts the new result.
+        app.world_mut().resource_mut::<Game>().status = GameStatus::Checkmate {
+            winner: ChessColor::Black,
+        };
+        app.update();
+        app.update();
+        let record = *app.world().resource::<MatchRecord>();
+        assert_eq!(record.at(Level::Club).losses, 1);
         assert_eq!(record.total().games(), 1);
     }
 

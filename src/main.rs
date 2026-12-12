@@ -34,19 +34,19 @@ use crate::ui::{UiPlugin, UiState};
 use crate::world::WorldPlugin;
 
 fn asset_root() -> String {
-    if let Ok(executable) = std::env::current_exe() {
-        if let Some(contents) = executable.parent().and_then(|p| p.parent()) {
-            let bundled = contents.join("Resources").join("assets");
-            if bundled.exists() {
-                return bundled.to_string_lossy().into_owned();
-            }
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(contents) = executable.parent().and_then(|p| p.parent())
+    {
+        let bundled = contents.join("Resources").join("assets");
+        if bundled.exists() {
+            return bundled.to_string_lossy().into_owned();
         }
     }
     let local = PathBuf::from("assets");
-    if local.exists() {
-        if let Ok(absolute) = local.canonicalize() {
-            return absolute.to_string_lossy().into_owned();
-        }
+    if local.exists()
+        && let Ok(absolute) = local.canonicalize()
+    {
+        return absolute.to_string_lossy().into_owned();
     }
     "assets".to_string()
 }
@@ -76,7 +76,7 @@ fn main() {
                 ..default()
             }),
     )
-    .insert_resource(ClearColor(Color::BLACK.into()));
+    .insert_resource(ClearColor(Color::BLACK));
 
     if std::env::var("ATELIER_SCENES").is_ok() {
         app.add_plugins((InputPlugin, BackdropPlugin, CameraPlugin))
@@ -159,6 +159,9 @@ struct CaptureState {
     next_at: usize,
 }
 
+// The QA storyboard drives many resources at once; bundling them would
+// obscure the staging sequence.
+#[allow(clippy::too_many_arguments)]
 fn capture_storyboard(
     mut commands: Commands,
     mut state: ResMut<CaptureState>,

@@ -21,10 +21,10 @@ pub struct AiStatus {
 #[derive(Resource)]
 struct AiState {
     thinking: bool,
-    active_fen: String,
     active_level: Level,
     active_side: ChessColor,
     active_revision: u64,
+    active_history_len: usize,
     receiver: Option<Mutex<Receiver<SearchResult>>>,
     cancel: Option<Arc<AtomicBool>>,
     pending: Option<SearchResult>,
@@ -37,10 +37,10 @@ impl Default for AiState {
     fn default() -> Self {
         Self {
             thinking: false,
-            active_fen: String::new(),
             active_level: Level::Club,
             active_side: ChessColor::White,
             active_revision: 0,
+            active_history_len: 0,
             receiver: None,
             cancel: None,
             pending: None,
@@ -60,7 +60,6 @@ impl AiState {
         self.receiver = None;
         self.pending = None;
         self.started = None;
-        self.active_fen.clear();
     }
 }
 
@@ -143,9 +142,13 @@ fn drive_ai(
 
     // Cancel a stale or superseded search before it can touch the board.
     if state.thinking {
+        // The position can only change through a move (history grows), an
+        // undo/new game (revision changes), or a settings change — checking
+        // those is equivalent to comparing FENs without rebuilding one per
+        // frame.
         let stale = !ai_turn
             || animations.iter().next().is_some()
-            || game.position.to_fen() != state.active_fen
+            || game.history.len() != state.active_history_len
             || settings.level != state.active_level
             || settings.side != state.active_side
             || game.revision != state.active_revision
@@ -229,10 +232,10 @@ fn drive_ai(
     });
 
     state.thinking = true;
-    state.active_fen = game.position.to_fen();
     state.active_level = level;
     state.active_side = settings.side;
     state.active_revision = game.revision;
+    state.active_history_len = game.history.len();
     state.receiver = Some(Mutex::new(receiver));
     state.cancel = Some(cancel);
     state.pending = None;

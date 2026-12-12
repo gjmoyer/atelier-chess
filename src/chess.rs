@@ -289,8 +289,8 @@ impl Position {
             return Err("FEN needs at least 4 fields".into());
         }
         let mut board = [None; 64];
-        let mut rank = 7i8;
-        let mut file = 0i8;
+        let mut rank: i32 = 7;
+        let mut file: i32 = 0;
         for ch in fields[0].chars() {
             match ch {
                 '/' => {
@@ -298,9 +298,17 @@ impl Position {
                         return Err("rank is not 8 squares long".into());
                     }
                     rank -= 1;
+                    if rank < 0 {
+                        return Err("too many ranks".into());
+                    }
                     file = 0;
                 }
-                '1'..='8' => file += ch.to_digit(10).unwrap() as i8,
+                '1'..='8' => {
+                    file += ch.to_digit(10).unwrap() as i32;
+                    if file > 8 {
+                        return Err("rank is not 8 squares long".into());
+                    }
+                }
                 _ => {
                     let color = if ch.is_ascii_uppercase() {
                         Color::White
@@ -524,15 +532,16 @@ impl Position {
         let rank = square.rank() as i8;
 
         // Pawns (look backwards from the target to where an attacker would stand).
-        let pawn_rank = rank - by.forward() as i8;
+        let pawn_rank = rank - by.forward();
         for df in [-1i8, 1] {
             let f = file + df;
-            if (0..8).contains(&f) && (0..8).contains(&pawn_rank) {
-                if let Some(piece) = self.piece_at(Square::new(f as u8, pawn_rank as u8)) {
-                    if piece.color == by && piece.kind == Kind::Pawn {
-                        return true;
-                    }
-                }
+            if (0..8).contains(&f)
+                && (0..8).contains(&pawn_rank)
+                && let Some(piece) = self.piece_at(Square::new(f as u8, pawn_rank as u8))
+                && piece.color == by
+                && piece.kind == Kind::Pawn
+            {
+                return true;
             }
         }
 
@@ -549,12 +558,13 @@ impl Position {
         ] {
             let f = file + df;
             let r = rank + dr;
-            if (0..8).contains(&f) && (0..8).contains(&r) {
-                if let Some(piece) = self.piece_at(Square::new(f as u8, r as u8)) {
-                    if piece.color == by && piece.kind == Kind::Knight {
-                        return true;
-                    }
-                }
+            if (0..8).contains(&f)
+                && (0..8).contains(&r)
+                && let Some(piece) = self.piece_at(Square::new(f as u8, r as u8))
+                && piece.color == by
+                && piece.kind == Kind::Knight
+            {
+                return true;
             }
         }
 
@@ -566,12 +576,13 @@ impl Position {
                 }
                 let f = file + df;
                 let r = rank + dr;
-                if (0..8).contains(&f) && (0..8).contains(&r) {
-                    if let Some(piece) = self.piece_at(Square::new(f as u8, r as u8)) {
-                        if piece.color == by && piece.kind == Kind::King {
-                            return true;
-                        }
-                    }
+                if (0..8).contains(&f)
+                    && (0..8).contains(&r)
+                    && let Some(piece) = self.piece_at(Square::new(f as u8, r as u8))
+                    && piece.color == by
+                    && piece.kind == Kind::King
+                {
+                    return true;
                 }
             }
         }
@@ -627,10 +638,10 @@ impl Position {
                         (-2, 1),
                         (-1, 2),
                     ] {
-                        if let Some(to) = from.offset(df, dr) {
-                            if self.piece_at(to).is_none_or(|other| other.color != color) {
-                                moves.push(Move::normal(from, to));
-                            }
+                        if let Some(to) = from.offset(df, dr)
+                            && self.piece_at(to).is_none_or(|other| other.color != color)
+                        {
+                            moves.push(Move::normal(from, to));
                         }
                     }
                 }
@@ -664,10 +675,10 @@ impl Position {
                             if df == 0 && dr == 0 {
                                 continue;
                             }
-                            if let Some(to) = from.offset(df, dr) {
-                                if self.piece_at(to).is_none_or(|other| other.color != color) {
-                                    moves.push(Move::normal(from, to));
-                                }
+                            if let Some(to) = from.offset(df, dr)
+                                && self.piece_at(to).is_none_or(|other| other.color != color)
+                            {
+                                moves.push(Move::normal(from, to));
                             }
                         }
                     }
@@ -707,24 +718,17 @@ impl Position {
         let start_rank = if color == Color::White { 1 } else { 6 };
         let promotion_rank = if color == Color::White { 7 } else { 0 };
 
-        let push = |mv: &mut Move| {
-            // Replaced below by the promotion-aware append helper.
-            let _ = mv;
-        };
-        let _ = push;
-
-        if let Some(one) = from.offset(0, forward) {
-            if self.piece_at(one).is_none() {
-                self.push_pawn_move(from, one, color, promotion_rank, moves);
-                if from.rank() == start_rank {
-                    if let Some(two) = from.offset(0, forward * 2) {
-                        if self.piece_at(two).is_none() {
-                            let mut mv = Move::normal(from, two);
-                            mv.double_push = true;
-                            moves.push(mv);
-                        }
-                    }
-                }
+        if let Some(one) = from.offset(0, forward)
+            && self.piece_at(one).is_none()
+        {
+            self.push_pawn_move(from, one, color, promotion_rank, moves);
+            if from.rank() == start_rank
+                && let Some(two) = from.offset(0, forward * 2)
+                && self.piece_at(two).is_none()
+            {
+                let mut mv = Move::normal(from, two);
+                mv.double_push = true;
+                moves.push(mv);
             }
         }
         for df in [-1i8, 1] {
@@ -1067,6 +1071,46 @@ mod tests {
     }
 
     #[test]
+    fn perft_reference_positions() {
+        // Standard reference suite (chessprogramming wiki): position 3 is the
+        // en-passant/pin torture test, position 4 covers castling and
+        // promotions in a dense setting. Expected values are depths 1..=3,
+        // with depth 4 for positions 3 and 4.
+        let cases: &[(&str, [u64; 4])] = &[
+            (
+                "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+                [14, 191, 2812, 43238],
+            ),
+            (
+                "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+                [6, 264, 9467, 422333],
+            ),
+            (
+                "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+                [44, 1486, 62379, 0],
+            ),
+            (
+                "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+                [46, 2079, 89890, 0],
+            ),
+        ];
+        for (fen, expected) in cases {
+            let position = Position::from_fen(fen).unwrap();
+            for (depth, want) in expected.iter().enumerate() {
+                if *want == 0 {
+                    continue;
+                }
+                assert_eq!(
+                    position.perft(depth as u32 + 1),
+                    *want,
+                    "{fen} depth {}",
+                    depth + 1
+                );
+            }
+        }
+    }
+
+    #[test]
     fn fen_roundtrip() {
         let fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
         let position = Position::from_fen(fen).unwrap();
@@ -1195,6 +1239,8 @@ mod tests {
             "4k3/8/8/8/8/8/8/4K3 w KQ - 0 1",
             "4k2R/8/8/8/8/8/8/4K3 w - - 0 1",
             "4k3/8/8/8/8/8/8/4K3 w - d6 0 1",
+            "88888888/8/8/8/8/8/8/4K2k w - - 0 1",
+            "8/8/8/8/8/8/8/8/8/4K2k w - - 0 1",
         ] {
             assert!(
                 Position::from_fen(fen).is_err(),

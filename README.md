@@ -31,7 +31,7 @@ computer opponent and configurable skill levels.
   board view. Drag to orbit, scroll to zoom, or press `V`.
 - Six procedural atmospheres, painted live in WGSL and subtly animated:
   **Warm Studio**, **Alpine Dawn**, **Aurora**, **Moss Garden**, **Cherry Blossom**
-  — a sakura in full bloom; click to stir the blossoms — and **Coastal Dusk**.
+  — a sakura in full bloom; click the tree (not the board) to stir the blossoms — and **Coastal Dusk**.
 - A design studio for changing scene, side, opponent, skill, camera style, ambient
   motion and sound. Preferences persist between launches.
 - Match UI with legal-move dots, capture rings, last-move glow, selected piece, check
@@ -39,7 +39,8 @@ computer opponent and configurable skill levels.
   chooser and game-over card.
 - **A house ledger:** wins, losses and draws against the Atelier are recorded at each
   skill level and kept between launches. The quiet record panel above the move ledger
-  highlights the level you are playing.
+  highlights the level you are playing. Undoing a finished game retracts its result,
+  so the ledger holds the outcome of the match as it was actually left.
 - A **captured-piece reliquary** that glides in beside the board when the first piece
   falls: both sides' trophies, a material-advantage badge and a soft arrival glow.
   Each tray has room for all fifteen capturable pieces and expands as they arrive.
@@ -61,7 +62,7 @@ match rather than handing a live position to a different player.
 
 ## Run it
 
-Requires a recent Rust toolchain and macOS.
+Requires Rust 1.88 or newer (see `rust-toolchain.toml`) and macOS.
 
 ```bash
 cargo run --release
@@ -95,7 +96,7 @@ No installer is required.
 | Zoom | Scroll |
 | Toggle classic / overhead | `V`, or the View button |
 | Close the design studio / game-over card | `Esc` |
-| Undo | Undo in the move ledger |
+| Undo | Undo in the move ledger, or `Ctrl`/`⌘` + `Z` |
 
 Click a piece to see its legal destinations. Click one to move. Pawns reaching the
 eighth rank open the promotion chooser. Against the Atelier, Undo takes back your last
@@ -151,7 +152,13 @@ src/
   geometry.rs    lathe, chamfered silhouettes, rounded slabs, sky dome
   camera.rs      cinematic orbit camera and presets
   backdrop.rs    atmosphere resource and sky material
-  ui.rs          HUD, design studio, match ledger, modals
+  ui/
+    mod.rs       theme, shared components, UI actions, plugin wiring
+    hud.rs       player rows, reliquary, record and move ledgers
+    settings_panel.rs  the design studio
+    overlays.rs  game-over card and promotion chooser
+  input.rs       shared pointer tracking (click vs drag vs UI)
+  world.rs       lights and ambient illumination
   record.rs      persisted wins, losses and draws per skill level
   audio.rs       synthesized sound effects
   config.rs      persisted settings
@@ -173,13 +180,16 @@ scripts/
 cargo test --workspace
 ```
 
-The suite includes start-position and Kiwipete perft checks, castling-through-check,
-en passant, promotion, stalemate, back-rank mate, SAN generation and threefold
-repetition in the app rules, plus engine perft, incremental-hash consistency, exact
-root sampling for the lower levels, quiescence checkmates and draws, tactical mates,
-cancellation and a round-trip test that feeds real engine moves back through the app's
-legality checks. Undo semantics for local and Atelier matches are covered as well,
-along with the match record's per-level tallies and once-per-game settlement.
+The suite includes start-position, Kiwipete and reference-suite perft checks (both
+implementations), castling-through-check, en passant, promotion, stalemate, back-rank
+mate, SAN generation and threefold repetition in the app rules, plus engine perft,
+incremental-hash consistency, exact root sampling for the lower levels, quiescence
+checkmates and draws, tactical mates, cancellation and a round-trip test that feeds
+real engine moves back through the app's legality checks. Undo semantics for local and
+Atelier matches are covered as well, along with the match record's per-level tallies,
+its retract-on-undo settlement and the settings file round-trip. CI
+(`.github/workflows/ci.yml`) runs formatting, clippy with warnings denied, the test
+suite and a dependency audit on every push.
 
 For development, hidden QA modes can render reference captures without a screenshot
 tool:
@@ -195,7 +205,9 @@ preferences and never read or overwrite your saved settings. Run the app normall
 ## Art and licences
 
 All board, piece, sky, marker, icon and sound assets in this repository are generated
-procedurally by the project's own scripts. Fonts are used under the SIL Open Font License:
+procedurally by the project's own scripts. To regenerate them, install the Python
+dependencies (`tools/requirements.txt`: numpy and Pillow) into a virtualenv and run
+`tools/gen_assets.py` from the project root. Fonts are used under the SIL Open Font License:
 Cormorant Garamond, Manrope and Noto Sans Symbols 2. Licence texts are in `licenses/`.
 
 ## License

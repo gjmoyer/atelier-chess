@@ -15,7 +15,9 @@ echo "Building release binary..."
 cargo build --release
 
 echo "Preparing icon..."
-ICONSET="$(mktemp -d)/AtelierChess.iconset"
+ICON_TMP="$(mktemp -d)"
+trap 'rm -rf "$ICON_TMP"' EXIT
+ICONSET="$ICON_TMP/AtelierChess.iconset"
 mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" assets/icon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
@@ -28,10 +30,17 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AtelierChess.icns"
 
 cp "target/release/$BIN_NAME" "$APP/Contents/MacOS/$BIN_NAME"
 cp -R assets "$APP/Contents/Resources/assets"
+# Runtime textures load from the mipmapped DDS copies; the PNG originals
+# (regeneration sources for tools/gen_assets.py) stay in the repo only.
+for base in wood_maple wood_rosewood wood_frame stone_dark wood_piece_light wood_piece_dark; do
+  rm -f "$APP/Contents/Resources/assets/textures/$base.png"
+done
 cp -R licenses "$APP/Contents/Resources/licenses"
 cp README.md "$APP/Contents/Resources/README.md"
 cp LICENSE "$APP/Contents/Resources/LICENSE"
 cp -R screenshots "$APP/Contents/Resources/screenshots"
+
+VERSION="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -46,8 +55,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>$APP_NAME</string>
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.board-games</string>
     <key>NSHighResolutionCapable</key><true/>

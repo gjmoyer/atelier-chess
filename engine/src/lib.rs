@@ -135,10 +135,10 @@ impl Move {
             self.to / 8 + 1
         );
         let mut result = from + &to;
-        if let Some(kind) = self.promotion {
-            if let Some(letter) = kind.promotion_letter() {
-                result.push_str(letter);
-            }
+        if let Some(kind) = self.promotion
+            && let Some(letter) = kind.promotion_letter()
+        {
+            result.push_str(letter);
         }
         result
     }
@@ -162,6 +162,14 @@ impl MoveList {
     }
 
     fn push(&mut self, mv: Move) {
+        // 512 exceeds the maximum number of legal moves in any chess
+        // position (~218), so truncation is unreachable for legal positions;
+        // assert in debug builds so a generator bug surfaces loudly.
+        debug_assert!(
+            (self.len as usize) < self.moves.len(),
+            "move list overflow beyond {} moves",
+            self.moves.len()
+        );
         if (self.len as usize) < self.moves.len() {
             self.moves[self.len as usize] = mv;
             self.len += 1;
@@ -277,8 +285,7 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
                 }
             }
         }
-        for color in 0..2 {
-            let dr = if color == 0 { 1 } else { -1 };
+        for (color, dr) in [1i8, -1].iter().enumerate() {
             for df in [-1, 1] {
                 let f = file + df;
                 let r = rank + dr;
@@ -338,9 +345,9 @@ impl Zobrist {
     fn new() -> Self {
         let mut rng = SplitMix64(0x8f3f73b5cf1c9ad7);
         let mut piece = [[0u64; 64]; 12];
-        for color in 0..12 {
-            for square in 0..64 {
-                piece[color][square] = rng.next();
+        for row in piece.iter_mut() {
+            for square in row.iter_mut() {
+                *square = rng.next();
             }
         }
         let mut castling = [0u64; 16];
@@ -446,8 +453,8 @@ impl Position {
             hash: 0,
         };
 
-        let mut rank = 7i8;
-        let mut file = 0i8;
+        let mut rank: i32 = 7;
+        let mut file: i32 = 0;
         for ch in fields[0].chars() {
             match ch {
                 '/' => {
@@ -455,9 +462,17 @@ impl Position {
                         return Err("FEN rank is not eight squares".into());
                     }
                     rank -= 1;
+                    if rank < 0 {
+                        return Err("FEN has too many ranks".into());
+                    }
                     file = 0;
                 }
-                '1'..='8' => file += ch.to_digit(10).unwrap() as i8,
+                '1'..='8' => {
+                    file += ch.to_digit(10).unwrap() as i32;
+                    if file > 8 {
+                        return Err("FEN rank is not eight squares".into());
+                    }
+                }
                 _ => {
                     let color = if ch.is_ascii_uppercase() {
                         Color::White
@@ -544,7 +559,7 @@ impl Position {
             let Some(piece) = self.piece_at(square) else {
                 continue;
             };
-            if piece.kind == PieceKind::Pawn && (square < 8 || square >= 56) {
+            if piece.kind == PieceKind::Pawn && !(8..56).contains(&square) {
                 return Err("pawn on the first or eighth rank".into());
             }
         }
@@ -773,7 +788,7 @@ impl Position {
         let own = self.colors[us.index()];
         let enemy = self.colors[them.index()];
         let occupancy = own | enemy;
-        let forward = us.forward() as i8;
+        let forward = us.forward();
         let start_rank = if us == Color::White { 1 } else { 6 };
         let promotion_rank = if us == Color::White { 7 } else { 0 };
 
@@ -933,10 +948,10 @@ impl Position {
                 })
                 && self.mailbox[(home * 8 + 5) as usize] == 0
                 && self.mailbox[(home * 8 + 6) as usize] == 0
-                && !self.is_attacked((home * 8 + 5) as u8, them)
-                && !self.is_attacked((home * 8 + 6) as u8, them)
+                && !self.is_attacked(home * 8 + 5, them)
+                && !self.is_attacked(home * 8 + 6, them)
             {
-                let mut mv = Move::new(e as u8, (home * 8 + 6) as u8);
+                let mut mv = Move::new(e, home * 8 + 6);
                 mv.flags |= FLAG_CASTLE;
                 list.push(mv);
             }
@@ -951,10 +966,10 @@ impl Position {
                 && self.mailbox[(home * 8 + 1) as usize] == 0
                 && self.mailbox[(home * 8 + 2) as usize] == 0
                 && self.mailbox[(home * 8 + 3) as usize] == 0
-                && !self.is_attacked((home * 8 + 2) as u8, them)
-                && !self.is_attacked((home * 8 + 3) as u8, them)
+                && !self.is_attacked(home * 8 + 2, them)
+                && !self.is_attacked(home * 8 + 3, them)
             {
-                let mut mv = Move::new(e as u8, (home * 8 + 2) as u8);
+                let mut mv = Move::new(e, home * 8 + 2);
                 mv.flags |= FLAG_CASTLE;
                 list.push(mv);
             }
@@ -1227,9 +1242,12 @@ fn sq(file: i32, rank: i32) -> i32 {
     rank * 8 + file
 }
 
-fn center_distance(square: u8) -> i32 {
+fn center_distance(square: u8, color: Color) -> i32 {
     let file = (square % 8) as i32;
-    let rank = (square / 8) as i32;
+    // Mirror the rank for Black so the measure is colour-relative;
+    // otherwise Black's home-rank pieces are systematically scored as
+    // further from the centre than White's.
+    let rank = pawn_advance(square, color);
     (file - 3).abs() + (rank - 3).abs()
 }
 
@@ -1246,6 +1264,7 @@ fn evaluate(position: &Position) -> i32 {
     let mut mg = 0;
     let mut eg = 0;
     let mut phase = 0;
+    let occupancy = position.occupancy();
 
     for color in [Color::White, Color::Black] {
         let sign = if color == Color::White { 1 } else { -1 };
@@ -1313,7 +1332,7 @@ fn evaluate(position: &Position) -> i32 {
         while knights != 0 {
             let square = knights.trailing_zeros() as u8;
             knights &= knights - 1;
-            let central = 5 - center_distance(square);
+            let central = 5 - center_distance(square, color);
             color_mg += 320 + central * 7;
             color_eg += 320 + central * 4;
             phase += PHASE_WEIGHT[PieceKind::Knight.index()];
@@ -1328,7 +1347,7 @@ fn evaluate(position: &Position) -> i32 {
         while bishop_pieces != 0 {
             let square = bishop_pieces.trailing_zeros() as u8;
             bishop_pieces &= bishop_pieces - 1;
-            let central = 5 - center_distance(square);
+            let central = 5 - center_distance(square, color);
             color_mg += 330 + central * 5;
             color_eg += 330 + central * 6;
             phase += PHASE_WEIGHT[PieceKind::Bishop.index()];
@@ -1339,7 +1358,7 @@ fn evaluate(position: &Position) -> i32 {
         while rook_pieces != 0 {
             let square = rook_pieces.trailing_zeros() as u8;
             rook_pieces &= rook_pieces - 1;
-            let central = 5 - center_distance(square);
+            let central = 5 - center_distance(square, color);
             color_mg += 500 + central * 3;
             color_eg += 500 + central * 3;
             let file = (square % 8) as usize;
@@ -1354,10 +1373,48 @@ fn evaluate(position: &Position) -> i32 {
         while queens != 0 {
             let square = queens.trailing_zeros() as u8;
             queens &= queens - 1;
-            let central = 5 - center_distance(square);
+            let central = 5 - center_distance(square, color);
             color_mg += 900 + central * 2;
             color_eg += 900 + central * 2;
             phase += PHASE_WEIGHT[PieceKind::Queen.index()];
+        }
+
+        // Mobility: pseudo-legal destinations for the sliding and leaping
+        // pieces (pawn moves are already rewarded by advancement above).
+        {
+            let own = position.colors[color.index()];
+            let mut mobility: i32 = 0;
+            let mut mob_knights = position.pieces[color.index()][PieceKind::Knight.index()];
+            while mob_knights != 0 {
+                let square = mob_knights.trailing_zeros() as u8;
+                mob_knights &= mob_knights - 1;
+                mobility += (TABLES.knight[square as usize] & !own).count_ones() as i32;
+            }
+            let mut mob_bishops = position.pieces[color.index()][PieceKind::Bishop.index()];
+            while mob_bishops != 0 {
+                let square = mob_bishops.trailing_zeros() as u8;
+                mob_bishops &= mob_bishops - 1;
+                let attacks = sliding_attacks(square, occupancy, &BISHOP_DIRECTIONS) & !own;
+                mobility += attacks.count_ones() as i32;
+            }
+            let mut mob_rooks = position.pieces[color.index()][PieceKind::Rook.index()];
+            while mob_rooks != 0 {
+                let square = mob_rooks.trailing_zeros() as u8;
+                mob_rooks &= mob_rooks - 1;
+                let attacks = sliding_attacks(square, occupancy, &ROOK_DIRECTIONS) & !own;
+                mobility += attacks.count_ones() as i32;
+            }
+            let mut mob_queens = position.pieces[color.index()][PieceKind::Queen.index()];
+            while mob_queens != 0 {
+                let square = mob_queens.trailing_zeros() as u8;
+                mob_queens &= mob_queens - 1;
+                let attacks = (sliding_attacks(square, occupancy, &BISHOP_DIRECTIONS)
+                    | sliding_attacks(square, occupancy, &ROOK_DIRECTIONS))
+                    & !own;
+                mobility += attacks.count_ones() as i32;
+            }
+            color_mg += mobility * 2;
+            color_eg += mobility * 3;
         }
 
         let king = position.king_sq[color.index()];
@@ -1370,7 +1427,7 @@ fn evaluate(position: &Position) -> i32 {
         } else {
             -king_file.abs().min(3) * 3
         };
-        color_eg += 20 - center_distance(king) * 4;
+        color_eg += 20 - center_distance(king, color) * 4;
         let shield = if color == Color::White { 1 } else { -1 };
         for df in -1..=1 {
             let file = king_file + df;
@@ -1511,7 +1568,7 @@ impl Searcher {
         if self.cancelled.load(Ordering::Relaxed) || self.nodes >= self.node_limit {
             return true;
         }
-        if self.nodes % 1024 == 0 && Instant::now() >= self.deadline {
+        if self.nodes.is_multiple_of(1024) && Instant::now() >= self.deadline {
             return true;
         }
         false
@@ -1521,26 +1578,26 @@ impl Searcher {
         if Some(mv) == tt_move {
             return 1_000_000;
         }
-        if let Some(piece) = position.piece_at(mv.to) {
-            if piece.kind != PieceKind::King {
-                return 10_000 + piece.kind.value();
-            }
+        if let Some(piece) = position.piece_at(mv.to)
+            && piece.kind != PieceKind::King
+        {
+            return 10_000 + piece.kind.value();
         }
         if mv.flag(FLAG_EN_PASSANT) {
             return 10_000 + PieceKind::Pawn.value();
         }
-        if mv.promotion.is_some() {
-            return 8_000 + mv.promotion.unwrap().value();
+        if let Some(promotion) = mv.promotion {
+            return 8_000 + promotion.value();
         }
-        if let Some(killer) = self.killers[ply.min(63)][0] {
-            if killer == mv {
-                return 5_000;
-            }
+        if let Some(killer) = self.killers[ply.min(63)][0]
+            && killer == mv
+        {
+            return 5_000;
         }
-        if let Some(killer) = self.killers[ply.min(63)][1] {
-            if killer == mv {
-                return 4_000;
-            }
+        if let Some(killer) = self.killers[ply.min(63)][1]
+            && killer == mv
+        {
+            return 4_000;
         }
         self.history[mv.from as usize][mv.to as usize]
     }
@@ -1553,7 +1610,7 @@ impl Searcher {
         ply: usize,
     ) {
         let len = moves.len();
-        let mut scores = [0i32; 256];
+        let mut scores = [0i32; 512];
         for i in 0..len {
             scores[i] = self.move_score(moves.moves[i], position, tt_move, ply);
         }
@@ -1818,13 +1875,13 @@ impl Searcher {
 
     fn choose_root_move(
         &mut self,
-        moves: &mut Vec<ScoredMove>,
+        moves: &mut [ScoredMove],
         settings: SearchSettings,
     ) -> Option<Move> {
         if moves.is_empty() {
             return None;
         }
-        moves.sort_by(|a, b| b.score.cmp(&a.score));
+        moves.sort_by_key(|entry| std::cmp::Reverse(entry.score));
         let best_score = moves[0].score;
         let margin = settings.sample_margin.max(0);
         let candidates: Vec<&ScoredMove> = moves
@@ -1949,7 +2006,7 @@ impl Searcher {
                     completed_depth = depth;
                 }
             } else {
-                scored.sort_by(|a, b| b.score.cmp(&a.score));
+                scored.sort_by_key(|entry| std::cmp::Reverse(entry.score));
                 if let Some(choice) = self.choose_root_move(&mut scored, settings) {
                     best_move = Some(choice);
                     completed_depth = depth;
@@ -1994,7 +2051,12 @@ pub fn search_with_history(
         }
     };
     let settings = level.settings();
-    let seed = started.elapsed().as_nanos() as u64
+    let time_seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(0);
+    let seed = time_seed
+        ^ (std::process::id() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ fen.bytes().fold(0u64, |hash, byte| {
             hash.wrapping_mul(1099511628211).wrapping_add(byte as u64)
         });
@@ -2030,6 +2092,46 @@ mod tests {
         assert_eq!(position.perft(2), 400);
         assert_eq!(position.perft(3), 8_902);
         assert_eq!(position.perft(4), 197_281);
+    }
+
+    #[test]
+    fn perft_reference_positions() {
+        // Standard reference suite (chessprogramming wiki): position 3 is the
+        // en-passant/pin torture test, position 4 covers castling and
+        // promotions in a dense setting. Expected values are depths 1..=3,
+        // with depth 4 for positions 3 and 4.
+        let cases: &[(&str, [u64; 4])] = &[
+            (
+                "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+                [14, 191, 2812, 43238],
+            ),
+            (
+                "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+                [6, 264, 9467, 422333],
+            ),
+            (
+                "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+                [44, 1486, 62379, 0],
+            ),
+            (
+                "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+                [46, 2079, 89890, 0],
+            ),
+        ];
+        for (fen, expected) in cases {
+            let mut position = Position::from_fen(fen).unwrap();
+            for (depth, want) in expected.iter().enumerate() {
+                if *want == 0 {
+                    continue;
+                }
+                assert_eq!(
+                    position.perft(depth as u32 + 1),
+                    *want,
+                    "{fen} depth {}",
+                    depth + 1
+                );
+            }
+        }
     }
 
     #[test]
@@ -2224,6 +2326,13 @@ mod tests {
     }
 
     #[test]
+    fn symmetric_position_evaluates_to_tempo_only() {
+        // Material, placement and mobility are identical for both sides in
+        // the start position, so the only asymmetry left is the tempo bonus.
+        assert_eq!(evaluate(&Position::start()), 8);
+    }
+
+    #[test]
     fn tempo_favors_the_side_to_move() {
         let white = Position::from_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1").unwrap();
         let black = Position::from_fen("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1").unwrap();
@@ -2255,6 +2364,8 @@ mod tests {
             "4k3/8/8/8/8/8/8/4K3 w KQ - 0 1",
             "4k2R/8/8/8/8/8/8/4K3 w - - 0 1",
             "4k3/8/8/8/8/8/8/4K3 w - d6 0 1",
+            "88888888/8/8/8/8/8/8/4K2k w - - 0 1",
+            "8/8/8/8/8/8/8/8/8/4K2k w - - 0 1",
         ] {
             assert!(
                 Position::from_fen(fen).is_err(),

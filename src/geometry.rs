@@ -579,31 +579,6 @@ pub fn king_profile() -> Vec<(f32, f32)> {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn triangulates_concave_shape() {
-        let outline = knight_outline();
-        let triangles = triangulate_polygon(&outline);
-        assert_eq!(triangles.len(), outline.len() - 2);
-    }
-
-    #[test]
-    fn lathe_builds_nonempty_mesh() {
-        let mesh = lathe(&pawn_profile(), 48);
-        assert!(mesh.count_vertices() > 100);
-    }
-
-    #[test]
-    fn slab_builds() {
-        let outline = rounded_rect(8.8, 8.8, 0.3, 8);
-        let mesh = extrude_outline(&outline, 0.46, 0.06, ExtrudeUp::Y);
-        assert!(mesh.count_vertices() > 100);
-    }
-}
-
 /// A large inward-facing sphere for the procedural sky. Rendering it with the
 /// normal back-face culling rules works because the triangles are reversed.
 pub fn inverted_sphere(radius: f32, segments: usize, rings: usize) -> Mesh {
@@ -836,4 +811,29 @@ pub fn knight_base_profile() -> Vec<(f32, f32)> {
         ],
         5,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn triangulates_concave_shape() {
+        let outline = knight_outline();
+        let triangles = triangulate_polygon(&outline);
+        assert_eq!(triangles.len(), outline.len() - 2);
+    }
+
+    #[test]
+    fn lathe_builds_nonempty_mesh() {
+        let mesh = lathe(&pawn_profile(), 48);
+        assert!(mesh.count_vertices() > 100);
+    }
+
+    #[test]
+    fn slab_builds() {
+        let outline = rounded_rect(8.8, 8.8, 0.3, 8);
+        let mesh = extrude_outline(&outline, 0.46, 0.06, ExtrudeUp::Y);
+        assert!(mesh.count_vertices() > 100);
+    }
 }

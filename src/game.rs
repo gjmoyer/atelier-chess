@@ -423,7 +423,7 @@ fn spawn_marker_entities(
     ));
 }
 
-fn piece_at_ray(ray: &bevy::math::Ray3d, position: &Position) -> Option<Square> {
+pub(crate) fn piece_at_ray(ray: &bevy::math::Ray3d, position: &Position) -> Option<Square> {
     let dir = *ray.direction;
     let mut best: Option<(f32, Square)> = None;
     for raw in 0u8..64 {
@@ -467,6 +467,9 @@ fn piece_at_ray(ray: &bevy::math::Ray3d, position: &Position) -> Option<Square> 
     best.map(|(_, square)| square)
 }
 
+type AnimationsQuery<'w, 's> = Query<'w, 's, (), Or<(With<MoveTween>, With<CaptureTween>)>>;
+
+#[allow(clippy::too_many_arguments)]
 fn handle_board_pointer(
     pointer: Res<PointerState>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -477,7 +480,7 @@ fn handle_board_pointer(
     mut commands: Commands,
     piece_assets: Res<PieceAssets>,
     visuals: Query<(Entity, &PieceVisual, &Transform)>,
-    tweens: Query<(), Or<(With<MoveTween>, With<CaptureTween>)>>,
+    tweens: AnimationsQuery<'_, '_>,
 ) {
     if !pointer.click_released || game.pending_promotion.is_some() {
         return;
@@ -791,44 +794,44 @@ fn process_requests(
             game.legal_selected.clear();
             return;
         }
-        if let Some(index) = game.undo_index(&settings) {
-            if let Some(snapshot) = game.undo_stack.get(index).cloned() {
-                for (entity, _, _) in &visuals {
-                    commands.entity(entity).despawn();
-                }
-                game.undo_stack.truncate(index);
-                game.position = snapshot.position;
-                game.last_move = snapshot.last_move;
-                game.history.truncate(snapshot.history_len);
-                game.captured = snapshot.captured;
-                game.selected = None;
-                game.legal_selected.clear();
-                game.pending_promotion = None;
-                game.repetition_keys.truncate(snapshot.history_len + 1);
-                game.refresh_status();
-                spawn_all_pieces(&mut commands, &assets, &game.position, true);
+        if let Some(index) = game.undo_index(&settings)
+            && let Some(snapshot) = game.undo_stack.get(index).cloned()
+        {
+            for (entity, _, _) in &visuals {
+                commands.entity(entity).despawn();
             }
+            game.undo_stack.truncate(index);
+            game.position = snapshot.position;
+            game.last_move = snapshot.last_move;
+            game.history.truncate(snapshot.history_len);
+            game.captured = snapshot.captured;
+            game.selected = None;
+            game.legal_selected.clear();
+            game.pending_promotion = None;
+            game.repetition_keys.truncate(snapshot.history_len + 1);
+            game.refresh_status();
+            spawn_all_pieces(&mut commands, &assets, &game.position, true);
         }
         return;
     }
-    if let Some(kind) = requests.promotion.take() {
-        if let Some(pending) = game.pending_promotion.take() {
-            let mv = game.position.legal_moves().into_iter().find(|mv| {
-                mv.from == pending.from && mv.to == pending.to && mv.promotion == Some(kind)
-            });
-            if let Some(mv) = mv {
-                apply_move_with_animation(
-                    &mut commands,
-                    &assets,
-                    &mut game,
-                    mv,
-                    &visuals,
-                    &mut queue,
-                    true,
-                );
-            } else {
-                game.pending_promotion = Some(pending);
-            }
+    if let Some(kind) = requests.promotion.take()
+        && let Some(pending) = game.pending_promotion.take()
+    {
+        let mv = game.position.legal_moves().into_iter().find(|mv| {
+            mv.from == pending.from && mv.to == pending.to && mv.promotion == Some(kind)
+        });
+        if let Some(mv) = mv {
+            apply_move_with_animation(
+                &mut commands,
+                &assets,
+                &mut game,
+                mv,
+                &visuals,
+                &mut queue,
+                true,
+            );
+        } else {
+            game.pending_promotion = Some(pending);
         }
     }
 
@@ -933,6 +936,7 @@ fn animate_spawn_pops(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn sync_markers(
     game: Res<Game>,
     mut markers: Query<
@@ -991,12 +995,12 @@ fn sync_markers(
                 visible = true;
                 transform.translation = square_center(square) + Vec3::Y * (MARKER_Y - SQUARE_Y);
             }
-        } else if check.is_some() {
-            if let Some(square) = check_square {
-                visible = true;
-                transform.translation =
-                    square_center(square) + Vec3::Y * (MARKER_Y - SQUARE_Y + 0.0006);
-            }
+        } else if check.is_some()
+            && let Some(square) = check_square
+        {
+            visible = true;
+            transform.translation =
+                square_center(square) + Vec3::Y * (MARKER_Y - SQUARE_Y + 0.0006);
         }
         let target = if visible {
             Visibility::Visible
