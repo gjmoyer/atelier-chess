@@ -14,8 +14,10 @@ use hud::*;
 use overlays::*;
 use settings_panel::*;
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource, Justify};
+use bevy::ui::Pressed;
 use bevy::ui::{FocusPolicy, UiScale};
 use bevy::ui_widgets::Button;
 use bevy::window::PrimaryWindow;
@@ -350,6 +352,9 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UiState>()
             .add_systems(Startup, setup_ui)
+            // Registered outside the chain below: the chained tuple is at
+            // Bevy's 20-system arity limit.
+            .add_systems(Update, ensure_hover_components.before(handle_ui_actions))
             .add_systems(
                 Update,
                 (
@@ -569,7 +574,7 @@ fn add_divider(
 fn add_panel(commands: &mut Commands, parent: Entity, width: f32, padding: f32) -> Entity {
     let id = commands
         .spawn((
-            Interaction::default(),
+            Hovered::default(),
             FocusPolicy::Block,
             Node {
                 width: Val::Px(width),
@@ -718,7 +723,7 @@ fn request_undo(
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn handle_ui_actions(
-    actions: Query<(&Interaction, &UiActionComponent), (Changed<Interaction>, With<Button>)>,
+    actions: Query<(&UiActionComponent, &Pressed), (Changed<Pressed>, With<Button>)>,
     keys: Res<ButtonInput<KeyCode>>,
     mut ui: ResMut<UiState>,
     mut settings: ResMut<GameSettings>,
@@ -745,10 +750,10 @@ fn handle_ui_actions(
         request_undo(&game, &settings, &mut requests, &mut ui, &mut queue);
     }
 
-    for (interaction, action) in &actions {
-        if *interaction != Interaction::Pressed {
-            continue;
-        }
+    // `Pressed` is inserted by the button widget on pointer-down and
+    // removed on release, so `Changed<Pressed>` with the component
+    // present fires exactly on the press-down frame.
+    for (action, _) in &actions {
         match action.0 {
             UiAction::ToggleView => {
                 rig.toggle_view();
@@ -836,14 +841,39 @@ fn handle_ui_actions(
     }
 }
 
-fn paint_generic_buttons(
-    mut buttons: Query<(&Interaction, &ButtonTone, &mut BackgroundColor), With<Button>>,
+/// The picking backend only maintains `Hovered` on entities that have the
+/// component, so make sure every UI node gets one (the read-side needs are
+/// hover tints and `over_ui` detection in `input.rs`).
+fn ensure_hover_components(
+    mut commands: Commands,
+    nodes: Query<(Entity, Option<&Hovered>), With<Node>>,
 ) {
-    for (interaction, tone, mut background) in &mut buttons {
-        background.0 = match interaction {
-            Interaction::Pressed => tone.press,
-            Interaction::Hovered => tone.hover,
-            Interaction::None => tone.normal,
+    for (entity, hovered) in &nodes {
+        if hovered.is_none() {
+            commands.entity(entity).insert(Hovered::default());
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn paint_generic_buttons(
+    mut buttons: Query<
+        (
+            Option<&Hovered>,
+            Option<&Pressed>,
+            &ButtonTone,
+            &mut BackgroundColor,
+        ),
+        With<Button>,
+    >,
+) {
+    for (hovered, pressed, tone, mut background) in &mut buttons {
+        background.0 = if pressed.is_some() {
+            tone.press
+        } else if hovered.is_some_and(|hovered| hovered.get()) {
+            tone.hover
+        } else {
+            tone.normal
         };
     }
 }
@@ -879,6 +909,41 @@ mod tests {
             true,
             false,
         ));
+    }
+
+    #[test]
+    fn hover_component_is_inserted_on_ui_nodes() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, ensure_hover_components);
+        let entity = app.world_mut().spawn(Node::default()).id();
+        app.update();
+        assert!(
+            app.world().get::<Hovered>(entity).is_some(),
+            "UI nodes must carry Hovered or the picking backend never updates it"
+        );
+    }
+
+    #[test]
+    fn pressed_button_activates_its_action() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(UiState::default())
+            .insert_resource(GameSettings::default())
+            .insert_resource(CameraRig::default())
+            .insert_resource(crate::backdrop::Atmosphere::default())
+            .insert_resource(GameRequests::default())
+            .insert_resource(Game::new())
+            .insert_resource(SfxQueue::default())
+            .add_systems(Update, handle_ui_actions);
+        app.world_mut()
+            .spawn((Button, Pressed, UiActionComponent(UiAction::ToggleSound)));
+        app.update();
+        assert!(
+            !app.world().resource::<GameSettings>().sound,
+            "a newly pressed button must fire its action on the press frame"
+        );
     }
 
     #[test]

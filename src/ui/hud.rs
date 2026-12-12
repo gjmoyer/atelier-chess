@@ -1,7 +1,9 @@
 //! HUD panels: brand and top bar, player rows, the captured-piece
 //! reliquary, the match-record ledger and the move ledger.
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::Pressed;
 use bevy::ui_widgets::Button;
 
 use super::*;
@@ -9,7 +11,7 @@ use super::*;
 pub(super) fn spawn_brand(commands: &mut Commands, assets: &UiAssets, root: Entity) {
     let brand = commands
         .spawn((
-            Interaction::default(),
+            Hovered::default(),
             FocusPolicy::Block,
             Node {
                 position_type: PositionType::Absolute,
@@ -62,7 +64,7 @@ pub(super) fn spawn_brand(commands: &mut Commands, assets: &UiAssets, root: Enti
 pub(super) fn spawn_topbar(commands: &mut Commands, assets: &UiAssets, root: Entity) {
     let bar = commands
         .spawn((
-            Interaction::default(),
+            Hovered::default(),
             FocusPolicy::Block,
             Node {
                 position_type: PositionType::Absolute,
@@ -184,7 +186,7 @@ pub(super) fn spawn_player_panel(commands: &mut Commands, assets: &UiAssets, roo
 fn spawn_player_row(commands: &mut Commands, assets: &UiAssets, parent: Entity, color: ChessColor) {
     let row = commands
         .spawn((
-            Interaction::default(),
+            Hovered::default(),
             PlayerRow(color),
             Node {
                 width: Val::Percent(100.0),
@@ -841,7 +843,7 @@ pub(super) fn spawn_turn_pill(commands: &mut Commands, assets: &UiAssets, root: 
     );
     let pill = commands
         .spawn((
-            Interaction::default(),
+            Hovered::default(),
             TurnPill,
             Node {
                 height: Val::Px(39.0),
@@ -1174,7 +1176,8 @@ pub(super) fn sync_players(
     mut rows: Query<
         (
             &PlayerRow,
-            &Interaction,
+            Option<&Hovered>,
+            Option<&Pressed>,
             &mut BackgroundColor,
             &mut BorderColor,
         ),
@@ -1200,11 +1203,11 @@ pub(super) fn sync_players(
     mut scores: Query<(&ScoreLabel, &mut Text), (Without<CapturedLabel>, Without<MatchModeLabel>)>,
 ) {
     let active_side = game.position.turn;
-    for (row, interaction, mut background, mut border) in &mut rows {
+    for (row, hovered, pressed, mut background, mut border) in &mut rows {
         let active = row.0 == active_side && !game.status.is_over();
         background.0 = if active {
             Color::srgba(0.824, 0.675, 0.420, 0.10)
-        } else if matches!(interaction, Interaction::Hovered | Interaction::Pressed) {
+        } else if pressed.is_some() || hovered.is_some_and(|h| h.get()) {
             Color::srgba(0.96, 0.91, 0.82, 0.035)
         } else {
             Color::NONE

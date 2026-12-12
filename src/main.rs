@@ -1,9 +1,3 @@
-// Bevy 0.20 deprecates the legacy `Interaction`/`widget::Button` UI APIs in
-// favour of the picking/widgets crates, but still maintains them (removal
-// planned after 0.20). The HUD's polling-style interaction handling is
-// built on them, so keep using them until the picking migration is done.
-#![allow(deprecated)]
-
 mod ai;
 mod audio;
 mod backdrop;
@@ -82,7 +76,10 @@ fn main() {
                 ..default()
             }),
     )
-    .insert_resource(ClearColor(Color::BLACK));
+    // Warm dark clear colour (also the camera's below): the first frames
+    // presented while shader pipelines compile on a cold launch show this
+    // instead of a black window.
+    .insert_resource(ClearColor(Color::srgb(0.09, 0.07, 0.055)));
 
     if std::env::var("ATELIER_SCENES").is_ok() {
         app.add_plugins((InputPlugin, BackdropPlugin, CameraPlugin))

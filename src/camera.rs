@@ -89,7 +89,7 @@ fn spawn_camera(mut commands: Commands, rig: Res<CameraRig>) {
         Camera3d::default(),
         Camera {
             order: 1,
-            clear_color: ClearColorConfig::Custom(Color::srgb(0.06, 0.05, 0.04)),
+            clear_color: ClearColorConfig::Custom(Color::srgb(0.09, 0.07, 0.055)),
             ..default()
         },
         Projection::Perspective(PerspectiveProjection {

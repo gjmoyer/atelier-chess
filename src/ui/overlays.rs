@@ -1,5 +1,6 @@
 //! Modal layers: the game-over card and the promotion chooser.
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 
@@ -39,7 +40,7 @@ pub(super) fn spawn_game_over(commands: &mut Commands, assets: &UiAssets, root: 
 
     let card = commands
         .spawn((
-            Interaction::default(),
+            Hovered::default(),
             FocusPolicy::Block,
             Node {
                 width: Val::Px(430.0),
@@ -182,7 +183,7 @@ pub(super) fn spawn_promotion(commands: &mut Commands, assets: &UiAssets, root: 
 
     let card = commands
         .spawn((
-            Interaction::default(),
+            Hovered::default(),
             FocusPolicy::Block,
             Node {
                 width: Val::Px(430.0),

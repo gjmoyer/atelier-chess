@@ -2,7 +2,9 @@
 //! counts as a click, a drag, and a UI interaction.
 
 use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::Pressed;
 use bevy::window::PrimaryWindow;
 
 #[derive(Resource, Default)]
@@ -30,7 +32,7 @@ fn track_pointer(
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
-    interactions: Query<&Interaction>,
+    interactions: Query<(Option<&Hovered>, Option<&Pressed>), With<Node>>,
     mut pointer: ResMut<PointerState>,
 ) {
     let Ok(window) = windows.single() else {
@@ -39,7 +41,7 @@ fn track_pointer(
     pointer.click_released = false;
     pointer.over_ui = interactions
         .iter()
-        .any(|interaction| !matches!(interaction, Interaction::None));
+        .any(|(hovered, pressed)| pressed.is_some() || hovered.is_some_and(|h| h.get()));
 
     let Some(position) = window.cursor_position() else {
         pointer.left_pressed = false;

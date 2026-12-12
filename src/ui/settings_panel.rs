@@ -1,7 +1,9 @@
 //! The design studio: atmosphere tiles, side / opponent / level /
 //! camera choices, the motion switch, and their sync systems.
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::Pressed;
 use bevy::ui_widgets::Button;
 
 use super::*;
@@ -40,7 +42,7 @@ pub(super) fn spawn_settings(commands: &mut Commands, assets: &UiAssets, root: E
     let panel = commands
         .spawn((
             SettingsPanel,
-            Interaction::default(),
+            Hovered::default(),
             FocusPolicy::Block,
             Node {
                 position_type: PositionType::Absolute,
@@ -651,7 +653,8 @@ pub(super) fn sync_settings(
     mut tiles: Query<
         (
             &SceneTile,
-            &Interaction,
+            Option<&Hovered>,
+            Option<&Pressed>,
             &mut BorderColor,
             &mut BackgroundColor,
         ),
@@ -670,7 +673,8 @@ pub(super) fn sync_settings(
     mut side_buttons: Query<
         (
             &SideButton,
-            &Interaction,
+            Option<&Hovered>,
+            Option<&Pressed>,
             &mut BackgroundColor,
             &mut BorderColor,
         ),
@@ -688,7 +692,8 @@ pub(super) fn sync_settings(
     mut camera_buttons: Query<
         (
             &CameraButton,
-            &Interaction,
+            Option<&Hovered>,
+            Option<&Pressed>,
             &mut BackgroundColor,
             &mut BorderColor,
         ),
@@ -724,9 +729,9 @@ pub(super) fn sync_settings(
         ),
     >,
 ) {
-    for (tile, interaction, mut border, mut background) in &mut tiles {
+    for (tile, hovered, pressed, mut border, mut background) in &mut tiles {
         let active = tile.0 == atmosphere.scene;
-        let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        let hover = pressed.is_some() || hovered.is_some_and(|h| h.get());
         *border = BorderColor::all(if active {
             gold()
         } else if hover {
@@ -756,9 +761,9 @@ pub(super) fn sync_settings(
             Visibility::Hidden
         };
     }
-    for (button, interaction, mut background, mut border) in &mut side_buttons {
+    for (button, hovered, pressed, mut background, mut border) in &mut side_buttons {
         let active = button.0 == settings.side;
-        let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        let hover = pressed.is_some() || hovered.is_some_and(|h| h.get());
         background.0 = if active {
             Color::srgba(0.824, 0.675, 0.420, 0.16)
         } else if hover {
@@ -779,9 +784,9 @@ pub(super) fn sync_settings(
             cream().with_alpha(0.70)
         };
     }
-    for (button, interaction, mut background, mut border) in &mut camera_buttons {
+    for (button, hovered, pressed, mut background, mut border) in &mut camera_buttons {
         let active = button.0 == rig.is_overhead();
-        let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        let hover = pressed.is_some() || hovered.is_some_and(|h| h.get());
         background.0 = if active {
             Color::srgba(0.824, 0.675, 0.420, 0.16)
         } else if hover {
@@ -852,7 +857,8 @@ pub(super) fn sync_opponent_level(
     mut opponent_buttons: Query<
         (
             &OpponentButton,
-            &Interaction,
+            Option<&Hovered>,
+            Option<&Pressed>,
             &mut BackgroundColor,
             &mut BorderColor,
         ),
@@ -868,7 +874,8 @@ pub(super) fn sync_opponent_level(
     mut level_buttons: Query<
         (
             &LevelButton,
-            &Interaction,
+            Option<&Hovered>,
+            Option<&Pressed>,
             &mut BackgroundColor,
             &mut BorderColor,
         ),
@@ -924,9 +931,9 @@ pub(super) fn sync_opponent_level(
         ),
     >,
 ) {
-    for (button, interaction, mut background, mut border) in &mut opponent_buttons {
+    for (button, hovered, pressed, mut background, mut border) in &mut opponent_buttons {
         let active = button.0 == settings.opponent;
-        let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        let hover = pressed.is_some() || hovered.is_some_and(|h| h.get());
         background.0 = if active {
             Color::srgba(0.824, 0.675, 0.420, 0.16)
         } else if hover {
@@ -947,9 +954,9 @@ pub(super) fn sync_opponent_level(
             cream().with_alpha(0.70)
         };
     }
-    for (button, interaction, mut background, mut border) in &mut level_buttons {
+    for (button, hovered, pressed, mut background, mut border) in &mut level_buttons {
         let active = button.0 == settings.level;
-        let hover = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
+        let hover = pressed.is_some() || hovered.is_some_and(|h| h.get());
         background.0 = if active {
             Color::srgba(0.824, 0.675, 0.420, 0.16)
         } else if hover {
