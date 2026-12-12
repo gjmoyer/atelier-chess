@@ -151,7 +151,7 @@ impl Default for UiState {
     }
 }
 
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiAction {
     ToggleView,
     ToggleSound,
@@ -354,7 +354,8 @@ impl Plugin for UiPlugin {
             .add_systems(Startup, setup_ui)
             // Registered outside the chain below: the chained tuple is at
             // Bevy's 20-system arity limit.
-            .add_systems(Update, ensure_pointer_state.before(handle_ui_actions))
+            .add_systems(Update, ensure_hover_components.before(handle_ui_actions))
+            .add_systems(Update, clear_stuck_pressed.after(handle_ui_actions))
             .add_systems(
                 Update,
                 (
@@ -841,31 +842,39 @@ fn handle_ui_actions(
     }
 }
 
-/// Pointer-state housekeeping for UI nodes:
-///
-/// - The picking backend only maintains `Hovered` on entities that have
-///   the component, so make sure every UI node gets one (the read-side
-///   needs are hover tints and `over_ui` detection in `input.rs`).
-/// - Clear any stuck `Pressed` once the mouse button is up. The button
-///   widget only removes `Pressed` when the release lands on the button
-///   itself; a press that opens an overlay over the button (Settings) or
-///   dismisses the layer the button lives in (promotion, game-over) never
-///   delivers that release, leaving the button painted pressed forever
-///   — and unable to fire again, since re-pressing is a no-op while
-///   `Pressed` is present. The old focus system reset this globally on
-///   release; this restores that guarantee. (Mouse-centric, like the
-///   rest of `input.rs`.)
-fn ensure_pointer_state(
+/// The picking backend only maintains `Hovered` on entities that have
+/// the component, so make sure every UI node gets one (the read-side
+/// needs are hover tints and `over_ui` detection in `input.rs`).
+fn ensure_hover_components(
     mut commands: Commands,
-    mouse: Res<ButtonInput<MouseButton>>,
     nodes: Query<(Entity, Option<&Hovered>), With<Node>>,
-    pressed_buttons: Query<Entity, With<Pressed>>,
 ) {
     for (entity, hovered) in &nodes {
         if hovered.is_none() {
             commands.entity(entity).insert(Hovered::default());
         }
     }
+}
+
+/// Clear any stuck `Pressed` once the mouse button is up. The button
+/// widget only removes `Pressed` when the release lands on the button
+/// itself; a press that opens an overlay over the button (Settings) or
+/// dismisses the layer the button lives in (promotion, game-over) never
+/// delivers that release, leaving the button painted pressed forever
+/// — and unable to fire again, since re-pressing is a no-op while
+/// `Pressed` is present. The old focus system reset this globally on
+/// release; this restores that guarantee. (Mouse-centric, like the
+/// rest of `input.rs`.)
+///
+/// Registered *after* `handle_ui_actions`: on a fast click the mouse is
+/// already up by the frame `Pressed` is first observed, and clearing it
+/// earlier in the frame would eat the action before the handler sees
+/// `Changed<Pressed>`.
+fn clear_stuck_pressed(
+    mut commands: Commands,
+    mouse: Res<ButtonInput<MouseButton>>,
+    pressed_buttons: Query<Entity, With<Pressed>>,
+) {
     if !mouse.pressed(MouseButton::Left) {
         for entity in &pressed_buttons {
             commands.entity(entity).remove::<Pressed>();
@@ -933,8 +942,7 @@ mod tests {
     fn hover_component_is_inserted_on_ui_nodes() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .init_resource::<ButtonInput<MouseButton>>()
-            .add_systems(Update, ensure_pointer_state);
+            .add_systems(Update, ensure_hover_components);
         let entity = app.world_mut().spawn(Node::default()).id();
         app.update();
         assert!(
@@ -944,15 +952,35 @@ mod tests {
     }
 
     #[test]
-    fn stuck_pressed_is_cleared_when_the_mouse_is_up() {
+    fn stuck_pressed_clears_but_its_action_still_fires() {
+        // Fast click: the mouse is already up on the first frame Pressed
+        // is observed (the button widget inserts it from a PostUpdate
+        // observer). The action must still fire that frame, and the stuck
+        // Pressed (release landed on the overlay, not the button) must be
+        // cleared afterwards so the button does not stay highlighted.
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
-            .add_systems(Update, ensure_pointer_state);
-        // As after pressing Settings: the panel opened over the button, so
-        // the release never reached it and Pressed was never removed.
-        let entity = app.world_mut().spawn((Button, Pressed)).id();
+            .insert_resource(UiState::default())
+            .insert_resource(GameSettings::default())
+            .insert_resource(CameraRig::default())
+            .insert_resource(crate::backdrop::Atmosphere::default())
+            .insert_resource(GameRequests::default())
+            .insert_resource(Game::new())
+            .insert_resource(SfxQueue::default())
+            .add_systems(Update, ensure_hover_components.before(handle_ui_actions))
+            .add_systems(Update, clear_stuck_pressed.after(handle_ui_actions))
+            .add_systems(Update, handle_ui_actions);
+        let entity = app
+            .world_mut()
+            .spawn((Button, Pressed, UiActionComponent(UiAction::ToggleSound)))
+            .id();
         app.update();
+        assert!(
+            !app.world().resource::<GameSettings>().sound,
+            "fast click must still fire its action"
+        );
         assert!(
             app.world().get::<Pressed>(entity).is_none(),
             "stuck Pressed must clear once the mouse button is up"
@@ -979,6 +1007,153 @@ mod tests {
             !app.world().resource::<GameSettings>().sound,
             "a newly pressed button must fire its action on the press frame"
         );
+    }
+
+    /// Build an app with `handle_ui_actions` and one pressed button for
+    /// `action`; `setup` tweaks the world first (preconditions).
+    fn pressed_action_app(action: UiAction, setup: impl FnOnce(&mut World)) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(UiState::default())
+            .insert_resource(GameSettings::default())
+            .insert_resource(CameraRig::default())
+            .insert_resource(crate::backdrop::Atmosphere::default())
+            .insert_resource(GameRequests::default())
+            .insert_resource(Game::new())
+            .insert_resource(SfxQueue::default())
+            .add_systems(Update, handle_ui_actions);
+        setup(app.world_mut());
+        app.world_mut()
+            .spawn((Button, Pressed, UiActionComponent(action)));
+        app.update();
+        app
+    }
+
+    #[test]
+    fn every_ui_action_fires_when_its_button_is_pressed() {
+        let app = pressed_action_app(UiAction::ToggleView, |_| {});
+        assert!(app.world().resource::<CameraRig>().is_overhead());
+
+        let app = pressed_action_app(UiAction::ToggleSound, |_| {});
+        assert!(!app.world().resource::<GameSettings>().sound);
+
+        let app = pressed_action_app(UiAction::OpenSettings, |_| {});
+        assert!(app.world().resource::<UiState>().settings_open);
+
+        let app = pressed_action_app(UiAction::CloseSettings, |world| {
+            world.resource_mut::<UiState>().settings_open = true;
+        });
+        assert!(!app.world().resource::<UiState>().settings_open);
+
+        let app = pressed_action_app(UiAction::SetScene(2), |_| {});
+        assert_eq!(
+            app.world().resource::<crate::backdrop::Atmosphere>().scene,
+            2
+        );
+
+        let app = pressed_action_app(UiAction::SetSide(ChessColor::Black), |_| {});
+        assert_eq!(
+            app.world().resource::<GameSettings>().side,
+            ChessColor::Black
+        );
+
+        let app = pressed_action_app(UiAction::SetOpponent(Opponent::Local), |_| {});
+        assert_eq!(
+            app.world().resource::<GameSettings>().opponent,
+            Opponent::Local
+        );
+
+        let app = pressed_action_app(UiAction::SetLevel(Level::Master), |_| {});
+        assert_eq!(app.world().resource::<GameSettings>().level, Level::Master);
+
+        let app = pressed_action_app(UiAction::SetOverhead(true), |_| {});
+        assert!(app.world().resource::<CameraRig>().is_overhead());
+
+        let app = pressed_action_app(UiAction::ToggleMotion, |_| {});
+        assert!(!app.world().resource::<crate::backdrop::Atmosphere>().motion);
+
+        let app = pressed_action_app(UiAction::NewGame, |_| {});
+        assert!(app.world().resource::<GameRequests>().new_game);
+
+        let app = pressed_action_app(UiAction::Undo, |world| {
+            world
+                .resource_mut::<Game>()
+                .history
+                .push(crate::game::HistoryEntry {
+                    mv: crate::chess::Move::normal(
+                        crate::chess::Square::new(4, 1),
+                        crate::chess::Square::new(4, 3),
+                    ),
+                    san: "e4".to_string(),
+                    by: ChessColor::White,
+                    by_human: true,
+                });
+        });
+        assert!(app.world().resource::<GameRequests>().undo);
+
+        let app = pressed_action_app(UiAction::DismissGameOver, |_| {});
+        assert!(app.world().resource::<UiState>().gameover_dismissed);
+
+        let app = pressed_action_app(UiAction::Promote(Kind::Knight), |_| {});
+        assert_eq!(
+            app.world().resource::<GameRequests>().promotion,
+            Some(Kind::Knight)
+        );
+    }
+
+    #[test]
+    fn every_spawned_action_button_carries_button() {
+        // Run the real setup_ui spawn path and verify every entity wired
+        // to an action is an actual Button (the press handler queries
+        // With<Button>; a spawn site forgetting it would be dead on click
+        // while looking perfectly fine).
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::asset::AssetPlugin::default())
+            .init_asset::<bevy::text::Font>()
+            .init_asset::<bevy::image::Image>()
+            .add_systems(Startup, setup_ui);
+        app.update();
+
+        let spawned: Vec<(Entity, UiAction)> = {
+            let mut query = app.world_mut().query::<(Entity, &UiActionComponent)>();
+            query
+                .iter(app.world())
+                .map(|(entity, action)| (entity, action.0))
+                .collect()
+        };
+        assert!(!spawned.is_empty(), "setup_ui spawned no action buttons");
+        for (entity, action) in &spawned {
+            assert!(
+                app.world().get::<Button>(*entity).is_some(),
+                "spawned button for {action:?} is missing the Button component"
+            );
+        }
+
+        let expected = [
+            UiAction::ToggleView,
+            UiAction::ToggleSound,
+            UiAction::OpenSettings,
+            UiAction::CloseSettings,
+            UiAction::SetScene(0),
+            UiAction::SetSide(ChessColor::White),
+            UiAction::SetOpponent(Opponent::Local),
+            UiAction::SetLevel(Level::Studio),
+            UiAction::SetOverhead(true),
+            UiAction::ToggleMotion,
+            UiAction::NewGame,
+            UiAction::Undo,
+            UiAction::DismissGameOver,
+            UiAction::Promote(Kind::Queen),
+        ];
+        let actions: Vec<UiAction> = spawned.iter().map(|(_, action)| *action).collect();
+        for want in expected {
+            assert!(
+                actions.contains(&want),
+                "no spawned button found for {want:?}"
+            );
+        }
     }
 
     #[test]
